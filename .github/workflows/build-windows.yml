@@ -34,7 +34,8 @@ jobs:
       - name: Build with Nuitka (onefile, windowed, no console, Qt plugin)
         run: >
           python -m nuitka --onefile --enable-plugin=pyside6
-          --windows-disable-console
+          --windows-console-mode=disable
+          --assume-yes-for-downloads
           --windows-icon-from-ico=logo.ico
           --include-module=PySide6
           --include-module=openpyxl
@@ -46,6 +47,7 @@ jobs:
           smartlabel_with_cond_gui.py
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: smartlabel-windows-pyinstaller
           path: dist/smartlabel_with_cond_gui.exe
@@ -53,8 +55,9 @@ jobs:
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: smartlabel-windows-nuitka
           path: dist/smartlabel_with_cond_gui_nuitka.exe
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
