@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+build/
+dist/
+*.build/
+*.dist/
+*.onefile-build/
+output-pdfs/
+*.xlsx
+*.pdf
