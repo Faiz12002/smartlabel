@@ -29,7 +29,6 @@ jobs:
           --name smartlabel_with_cond_gui
           --icon=logo.ico
           --add-data "logo_bas.png;."
-          --add-data "logo_total.png;."
           smartlabel_with_cond_gui.py
 
       - name: Build with Nuitka (onefile, windowed, no console, Qt plugin)
@@ -43,7 +42,6 @@ jobs:
           --include-module=reportlab
           --include-module=PIL
           --include-data-files=logo_bas.png=logo_bas.png
-          --include-data-files=logo_total.png=logo_total.png
           --output-dir=dist
           --output-filename=smartlabel_with_cond_gui_nuitka
           smartlabel_with_cond_gui.py

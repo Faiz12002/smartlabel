@@ -5,7 +5,7 @@ a = Analysis(
     ['smartlabel_with_cond_gui.py'],
     pathex=[],
     binaries=[],
-    datas=[('logo_bas.png', '.'), ('logo_total.png', '.')],
+    datas=[('logo_bas.png', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

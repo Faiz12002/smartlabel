@@ -25,8 +25,6 @@ COLONNES_ATTENDUES = {
     "conditionnement": ("conditionnement",),
 }
 
-LOGO_BAS = "logo_bas.png"
-LOGO_HAUT = "logo_total.png"
 # Tailles prédéfinies (mm) : image du haut / du bas, hauteur seule,
 # le rapport largeur/hauteur est conservé (boîte large de 40 mm).
 TAILLES_LOGO_HAUT = {"petit": 6.0, "moyen": 9.0, "grand": 12.0}
@@ -475,9 +473,9 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     #            "logo_haut_h": mm, "logo_bas": bool,
     #            "logo_bas_chemin": str, "logo_bas_h": mm,
     #            "texte_traite_par": str}
-    opts = {"logo_haut": False, "logo_bas": True,
-            "logo_haut_chemin": LOGO_HAUT, "logo_haut_h": 9.0,
-            "logo_bas_chemin": LOGO_BAS, "logo_bas_h": 14.0,
+    opts = {"logo_haut": False, "logo_bas": False,
+            "logo_haut_chemin": "", "logo_haut_h": 9.0,
+            "logo_bas_chemin": "", "logo_bas_h": 14.0,
             "texte_traite_par": "Traité par"}
     if options:
         opts.update(options)
@@ -496,7 +494,7 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     dessiner_textes(c, numero, direction, type_document, config)
 
     # Image en haut de la cote (optionnelle)
-    chemin_haut = opts.get("logo_haut_chemin") or LOGO_HAUT
+    chemin_haut = opts.get("logo_haut_chemin") or ""
     if opts["logo_haut"] and os.path.isfile(chemin_haut):
         haut_w = 40 * mm
         haut_h = hauteur_logo_haut(config, opts.get("logo_haut_h", 9.0))
@@ -513,7 +511,7 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
 
     # Logo inférieur : hauteur réelle calculée avant le libellé pour
     # placer le libellé juste au-dessus de l'image
-    chemin_bas = opts.get("logo_bas_chemin") or LOGO_BAS
+    chemin_bas = opts.get("logo_bas_chemin") or ""
     bas_w = 40 * mm
     bas_h = hauteur_logo_bas(config, opts.get("logo_bas_h", 14.0))
     image_bas = bool(opts["logo_bas"] and os.path.isfile(chemin_bas))
