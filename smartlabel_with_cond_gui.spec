@@ -23,6 +23,7 @@ exe = EXE(
     a.datas,
     [],
     name='smartlabel_with_cond_gui',
+    icon='logo.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
