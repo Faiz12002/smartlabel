@@ -100,9 +100,13 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
    - **Conditionnement** : « Boite et Chrono » (les deux), « Boite » ou « Chrono »
 3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée).
    La ligne apparaît dans le tableau du bas. Répétez pour chaque étiquette.
-4. Pour retirer une ligne : sélectionnez-la puis cliquez sur
+4. Pour **modifier** une ligne : sélectionnez-la dans le tableau puis cliquez sur
+   **« Modifier la ligne »** (ou double-cliquez dessus). Les champs se remplissent :
+   changez ce qui doit l'être puis cliquez sur **« Enregistrer la modification »**.
+   Pour renoncer, cliquez sur **« Annuler la modification »**.
+5. Pour **supprimer** une ligne : sélectionnez-la puis cliquez sur
    **« Supprimer la ligne »**.
-5. Cliquez sur **« Utiliser ces lignes »** : elles s'affichent dans le tableau
+6. Cliquez sur **« Utiliser ces lignes »** : elles s'affichent dans le tableau
    « Lignes » comme si elles venaient d'un Excel. Vous pouvez ensuite faire
    **« Aperçu avant impression »** puis générer les PDF normalement (§7 à §9).
 

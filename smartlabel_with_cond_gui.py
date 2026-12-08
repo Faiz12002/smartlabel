@@ -1562,6 +1562,7 @@ class SaisieManuelleDialog(QDialog):
         self.setWindowTitle("Saisie manuelle")
         self.resize(780, 540)
         self.lignes = [dict(ligne) for ligne in (lignes or [])]
+        self._index_edition = None
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -1616,6 +1617,9 @@ class SaisieManuelleDialog(QDialog):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.itemSelectionChanged.connect(self._maj_boutons)
+        self.table.itemDoubleClicked.connect(
+            lambda _item: self._modifier())
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -1625,10 +1629,19 @@ class SaisieManuelleDialog(QDialog):
         layout.addWidget(self.table, 1)
 
         bas = QHBoxLayout()
+        self.btn_modifier = QPushButton("Modifier la ligne")
+        self.btn_modifier.setProperty("role", "ghost")
+        self.btn_modifier.clicked.connect(self._modifier)
+        bas.addWidget(self.btn_modifier)
         self.btn_supprimer = QPushButton("Supprimer la ligne")
         self.btn_supprimer.setProperty("role", "ghost")
         self.btn_supprimer.clicked.connect(self._supprimer)
         bas.addWidget(self.btn_supprimer)
+        self.btn_annuler_edition = QPushButton("Annuler la modification")
+        self.btn_annuler_edition.setProperty("role", "ghost")
+        self.btn_annuler_edition.clicked.connect(self._annuler_edition)
+        self.btn_annuler_edition.setVisible(False)
+        bas.addWidget(self.btn_annuler_edition)
         bas.addStretch(1)
         self.btn_excel = QPushButton("Enregistrer en Excel…")
         self.btn_excel.setProperty("role", "ghost")
@@ -1650,7 +1663,8 @@ class SaisieManuelleDialog(QDialog):
         self.champ_service.returnPressed.connect(self._ajouter)
         self._maj_table()
 
-    def _maj_table(self):
+    def _maj_table(self, select_row=None):
+        self.table.blockSignals(True)
         self.table.setRowCount(len(self.lignes))
         for r, ligne in enumerate(self.lignes):
             valeurs = [
@@ -1660,10 +1674,51 @@ class SaisieManuelleDialog(QDialog):
             ]
             for c, texte in enumerate(valeurs):
                 self.table.setItem(r, c, self._cell(texte))
+        self.table.blockSignals(False)
+        if select_row is not None and 0 <= select_row < len(self.lignes):
+            self.table.selectRow(select_row)
+        self._maj_boutons()
+
+    def _maj_boutons(self):
         actif = bool(self.lignes)
-        for widget in (self.btn_supprimer, self.btn_excel,
-                       self.btn_utiliser):
-            widget.setEnabled(actif)
+        a_selection = 0 <= self.table.currentRow() < len(self.lignes)
+        self.btn_excel.setEnabled(actif)
+        self.btn_utiliser.setEnabled(actif)
+        self.btn_modifier.setEnabled(actif and a_selection)
+        self.btn_supprimer.setEnabled(actif and a_selection)
+        en_edition = self._index_edition is not None
+        self.btn_annuler_edition.setVisible(en_edition)
+        self.btn_ajouter.setText(
+            "Enregistrer la modification" if en_edition
+            else "Ajouter la ligne")
+
+    def _vider_formulaire(self):
+        self.champ_cote.clear()
+        self.champ_direction.clear()
+        self.champ_type.clear()
+        self.champ_service.clear()
+        self.combo_cond.setCurrentIndex(0)
+
+    def _modifier(self):
+        r = self.table.currentRow()
+        if not (0 <= r < len(self.lignes)):
+            return
+        ligne = self.lignes[r]
+        self.champ_cote.setText(ligne.get("cote", ""))
+        self.champ_direction.setText(ligne.get("direction", ""))
+        self.champ_type.setText(ligne.get("type_doc", ""))
+        self.champ_service.setText(ligne.get("service", ""))
+        cond = ligne.get("cond", "")
+        index = {"": 0, "Boite": 1, "Chrono": 2}.get(cond, 0)
+        self.combo_cond.setCurrentIndex(index)
+        self._index_edition = r
+        self.champ_cote.setFocus()
+        self._maj_boutons()
+
+    def _annuler_edition(self):
+        self._index_edition = None
+        self._vider_formulaire()
+        self._maj_boutons()
 
     @staticmethod
     def _cell(texte):
@@ -1680,26 +1735,37 @@ class SaisieManuelleDialog(QDialog):
             return
         cond = ("" if self.combo_cond.currentIndex() == 0
                 else self.combo_cond.currentText())
-        self.lignes.append({
+        valeurs = {
             "cote": cote,
             "direction": self.champ_direction.text().strip(),
             "type_doc": self.champ_type.text().strip(),
             "service": self.champ_service.text().strip(),
             "cond": cond,
-        })
-        self.champ_cote.clear()
-        self.champ_direction.clear()
-        self.champ_type.clear()
-        self.champ_service.clear()
+        }
+        if self._index_edition is not None:
+            index = self._index_edition
+            self.lignes[index] = valeurs
+            self._index_edition = None
+        else:
+            self.lignes.append(valeurs)
+            index = len(self.lignes) - 1
+        self._vider_formulaire()
         self.champ_cote.setFocus()
-        self._maj_table()
-        self.table.scrollToBottom()
+        self._maj_table(select_row=index)
+        self.table.scrollToItem(self.table.item(index, 0))
 
     def _supprimer(self):
         r = self.table.currentRow()
-        if 0 <= r < len(self.lignes):
-            del self.lignes[r]
-            self._maj_table()
+        if not (0 <= r < len(self.lignes)):
+            return
+        del self.lignes[r]
+        if self._index_edition is not None:
+            if self._index_edition == r:
+                self._annuler_edition()
+            elif self._index_edition > r:
+                self._index_edition -= 1
+        suivant = min(r, len(self.lignes) - 1)
+        self._maj_table(select_row=suivant if suivant >= 0 else None)
 
     def _enregistrer_excel(self):
         chemin, _ = QFileDialog.getSaveFileName(
