@@ -1,0 +1,282 @@
+
+<img src="logo_bas.png">
+
+# Guide d'utilisation : SmartLabel
+
+Ce guide est écrit pour être compris **sans connaissance technique**.
+Suivez les étapes dans l'ordre, comme une recette.
+
+---
+
+## 1. À quoi sert SmartLabel ?
+
+SmartLabel lit un fichier **Excel** et fabrique des **PDF prêts à imprimer** contenant des
+**étiquettes de cotation** (un numéro de cote, une direction, un type de document, etc.).
+
+Deux formats d'étiquettes existent :
+
+| Format | Étiquettes par page A4 | Usage |
+|---|---|---|
+| **Boite** | 8 (2 colonnes × 4 lignes) | Étiquettes larges |
+| **Chrono** | 14 (2 colonnes × 7 lignes) | Étiquettes plus petites |
+
+L'application crée un PDF par format, uniquement s'il y a des étiquettes à imprimer.
+
+---
+
+## 2. Ce qu'il vous faut
+
+- Un ordinateur **Windows 10 ou 11**.
+- Le fichier **`smartlabel.exe`**.
+- Votre fichier **Excel** (`.xlsx`).
+- Facultatif : une ou deux **images** (logo) au format PNG ou JPG.
+
+Il n'y a **rien à installer**. Placez simplement le `.exe` dans un dossier où vous avez
+le droit d'écrire (par exemple sur le Bureau), pas dans `C:\Program Files`.
+
+---
+
+## 3. Lancer l'application
+
+1. **Double-cliquez** sur le fichier `.exe`.
+2. Si Windows affiche un message bleu du type
+   « Windows a protégé votre PC » :
+   cliquez sur **« Informations complémentaires »** puis sur **« Exécuter quand même »**.
+   C'est normal : l'application n'est pas signée par un éditeur.
+3. La fenêtre **« SmartLabel : Étiquettes de cotation »** s'ouvre.
+
+---
+
+## 4. Ouvrir votre fichier Excel
+
+1. En haut à droite, cliquez sur **« Ouvrir un classeur »**.
+   (Vous pouvez aussi **glisser-déposer** le fichier Excel directement dans la fenêtre.)
+
+<img src="screenguide/1.jpg">
+
+2. Choisissez votre fichier `.xlsx`.
+
+<img src="screenguide/2.png">
+
+
+3. En haut de la fenêtre, dans **« Feuille : »**, sélectionnez la feuille qui contient
+   vos données.
+
+<img src="screenguide/3.jpg">
+
+
+4. L'application reconnaît automatiquement les colonnes.
+
+<img src="screenguide/4.jpg">
+
+
+   - Si une fenêtre **« Sélection des colonnes »** apparaît, indiquez pour chaque champ
+     la bonne colonne Excel, puis cliquez sur **« Valider »**.
+   - Les champs marqués d'une **étoile (\*)** sont obligatoires :
+     - **Cote \***
+     - **Direction \***
+     - **Type documentaire \***
+     - Service
+     - Conditionnement (indique « Boite » ou « Chrono »)
+5. Si vous vous êtes trompé de colonne, cliquez sur **« Modifier les colonnes »**
+   pour recommencer.
+<img src="screenguide/5.jpg">
+<img src="screenguide/6.jpg">
+<img src="screenguide/7.jpg">
+
+
+---
+
+## 4 bis. Saisie manuelle (sans fichier Excel)
+
+Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
+
+1. En haut à droite, cliquez sur **« Saisie manuelle »**.
+2. Remplissez les champs :
+   - **Cote \*** (obligatoire)
+   - **Direction**
+   - **Type documentaire**
+   - **Service**
+   - **Conditionnement** : « Boite et Chrono » (les deux), « Boite » ou « Chrono »
+3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée).
+   La ligne apparaît dans le tableau du bas. Répétez pour chaque étiquette.
+4. Pour retirer une ligne : sélectionnez-la puis cliquez sur
+   **« Supprimer la ligne »**.
+5. Cliquez sur **« Utiliser ces lignes »** : elles s'affichent dans le tableau
+   « Lignes » comme si elles venaient d'un Excel. Vous pouvez ensuite faire
+   **« Aperçu avant impression »** puis générer les PDF normalement (§7 à §9).
+
+### Enregistrer la saisie pour plus tard
+
+Dans la même fenêtre, cliquez sur **« Enregistrer en Excel… »** et choisissez
+l'emplacement du fichier (par exemple `saisie-manuelle.xlsx`).
+Ce fichier pourra être rouvert plus tard avec **« Ouvrir un classeur »** :
+les colonnes sont déjà reconnues automatiquement.
+
+---
+
+## 5. Comprendre le tableau « Lignes »
+
+Chaque ligne du tableau correspond à une ligne de votre Excel :
+
+<img src="screenguide/8.png">
+
+
+| Colonne | Signification |
+|---|---|
+| **Inclure** | Case cochée = la ligne sera imprimée. Décochez pour l'exclure. |
+| **Ligne** | Numéro de la ligne dans Excel. |
+| **Cote**, **Direction**, **Type documentaire**, **Service**, **Conditionnement** | Les données reprises de l'Excel. |
+| **Statut** | « libre » = emplacement disponible, « Déjà imprimé » = emplacement déjà utilisé (voir §8). |
+
+En haut du tableau :
+
+- **Filtrer** : tapez un mot (cote, direction, type…) pour retrouver des lignes.
+- **Tout sélectionner** / **Tout désélectionner** : coche ou décoche toutes les lignes.
+- Les compteurs **Boite**, **Chrono**, **Non rendues**, **Sélection** se mettent à jour
+  automatiquement.
+
+### Lignes « Non rendues »
+
+Ce sont des lignes qui **ne peuvent pas être imprimées**. Les raisons principales sont :
+
+- la **Cote** est vide ;
+- le **Type documentaire** est vide ;
+- la **Direction** ET le **Service** sont vides en même temps.
+
+Deux solutions : corriger les données dans Excel, ou laisser ces lignes de côté
+(elles ne seront simplement pas imprimées).
+
+---
+
+## 6. Ajouter des images et un libellé (facultatif)
+
+<img src="screenguide/9.png">
+
+
+Par défaut, **aucune image** n'est ajoutée sur les étiquettes.
+
+Pour ajouter une image :
+
+1. Cochez **« Image en haut de la cote »** ou **« Image en bas »**.
+2. Cliquez sur **« Parcourir… »** et choisissez votre image.
+3. Choisissez la taille : **Petit**, **Moyen** ou **Grand**.
+
+Le champ **« Libellé au-dessus de l'image du bas »** permet d'écrire un texte juste
+au-dessus de l'image du bas (par exemple « Traité par »).
+Laissez vide si vous ne voulez aucun texte.
+
+<img src="screenguide/10.png">
+
+
+> Si les cases sont décochées, aucune image n'est imprimée.
+
+---
+
+## 7. Aperçu avant impression
+
+
+1. Cliquez sur **« Aperçu avant impression »**.
+<img src="screenguide/11.jpg">
+
+2. Des onglets **Boite** et **Chrono** montrent le nombre de pages prévues.
+<img src="screenguide/12.png">
+<img src="screenguide/13.png">
+
+3. Sur l'aperçu :
+   - les emplacements **gris « déjà imprimé »** resteront **vides** dans le PDF ;
+   - les emplacements **en pointillés** sont **libres** et recevront des étiquettes.
+
+<img src="screenguide/14.png">
+<img src="screenguide/15.png">
+
+
+Cela sert à **réutiliser une planche d'étiquettes déjà partiellement entamée** :
+l'application laisse vides les emplacements déjà utilisés pour que vous puissiez
+réinsérer la même planche.
+
+4. Cliquez sur **« Fermer »** pour revenir, ou sur **« Générer les PDFs »** pour continuer.
+
+---
+
+## 8. Emplacements mémorisés (planche entamée)
+
+En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
+
+<img src="screenguide/16.jpg">
+
+
+- **Boite : X / Y** et **Chrono : X / Y** indiquent combien d'emplacements sont déjà
+  occupés sur la planche en cours.
+- À chaque génération, l'application **retient** où l'impression s'est arrêtée.
+  La fois suivante, elle continue sur la même planche.
+- **« Réinitialiser »** remet le compteur à zéro : à utiliser quand vous prenez une
+  **planche neuve et vierge**.
+
+---
+
+## 9. Générer les PDF
+
+
+
+1. Ouvrez l'aperçu (**« Aperçu avant impression »**) puis cliquez sur
+   **« Générer les PDFs »**.
+2. Si des lignes sont « Non rendues », une fenêtre **« Corriger les données non conformes »**
+   s'ouvre :
+<img src="screenguide/16.jpg">
+
+   - double-cliquez sur une cellule pour la corriger ;
+   - **« Enregistrer et vérifier »** : enregistre dans Excel et revérifie ;
+   - **« Enregistrer et continuer »** : enregistre et génère quand même ;
+   - **« Annuler »** : arrête tout, aucun PDF n'est créé.
+
+   > Attention : les corrections sont écrites **directement dans votre fichier Excel**.
+   > En cas de doute, travaillez sur une **copie** de votre Excel.
+   >
+   > En **saisie manuelle** (sans Excel), cette fenêtre n'apparaît pas : une simple
+   > confirmation vous prévient que les lignes incorrectes ne seront pas imprimées.
+
+3. Choisissez le **dossier de destination** des PDF
+   (par défaut : le dossier `output-pdfs` à côté de l'application), puis validez.
+4. Une fenêtre de progression s'affiche. Vous pouvez cliquer sur **« Annuler »** :
+   les PDF déjà créés sont conservés.
+5. À la fin, un message indique les fichiers créés et le dossier.
+   Les fichiers s'appellent :
+   - **`<NomDeLaFeuille>-Boite.pdf`**
+   - **`<NomDeLaFeuille>-Chrono.pdf`**
+
+   (un seul des deux est créé s'il n'y a pas d'étiquettes de ce type)
+
+
+---
+
+## 10. Problèmes fréquents
+
+| Problème | Solution |
+|---|---|
+| Windows dit « a protégé votre PC » | « Informations complémentaires » puis « Exécuter quand même ». |
+| Impossible d'enregistrer les corrections | Fermez le fichier dans Excel (il ne doit pas être ouvert), vérifiez qu'il n'est pas en lecture seule, puis réessayez. |
+| Les colonnes ne sont pas reconnues | Une fenêtre de sélection apparaît : choisissez les colonnes vous-même, puis « Valider ». Vous pouvez aussi utiliser « Modifier les colonnes ». |
+| Le PDF est vide / aucune étiquette | Vérifiez que des lignes sont cochées dans **Inclure** et que **Sélection** est supérieur à 0. |
+| Une image ne s'affiche pas | Vérifiez que la case est cochée, que le fichier existe toujours et que le format est PNG/JPG/JPEG/BMP/GIF. |
+| Beaucoup de lignes « Non rendues » | Corrigez l'Excel : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
+| L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
+| Je veux réutiliser une saisie manuelle plus tard | Dans la fenêtre « Saisie manuelle », cliquez sur « Enregistrer en Excel… », puis rouvrez ce fichier avec « Ouvrir un classeur ». |
+| Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » si vous utilisez une planche neuve. |
+
+---
+
+## 11. Bonnes pratiques
+
+- Gardez toujours une **copie de sauvegarde** de votre Excel avant d'utiliser la correction
+  automatique (l'application peut modifier le fichier).
+- N'ouvrez qu'**un seul fichier Excel à la fois** dans l'application.
+- Fermez votre Excel avant de générer si vous prévoyez d'utiliser les corrections.
+- Placez l'application dans un dossier simple (Bureau, Documents), pas dans un dossier
+  système.
+- Une feuille Excel nommée **« Valeurs manquantes »**, si elle existe, est ignorée
+  par l'application.
+
+---
+
+*Fin du guide.*
