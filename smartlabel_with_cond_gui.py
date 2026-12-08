@@ -747,6 +747,7 @@ class LigneExcel:
     type_doc: str
     service: str
     cond: object
+    source: str = "excel"
 
 
 def lire_lignes(chemin, feuille):
@@ -762,7 +763,7 @@ def lire_lignes(chemin, feuille):
     return entete, brutes
 
 
-def construire_lignes(brutes, cols):
+def construire_lignes(brutes, cols, source="excel"):
     """Construit la liste des LigneExcel à partir des index de colonnes."""
     lignes = []
     for num, ligne in enumerate(brutes[1:], start=2):
@@ -775,7 +776,8 @@ def construire_lignes(brutes, cols):
             and cols["conditionnement"] < len(ligne)) else None
         if not cote and not direction and not type_doc and not service:
             continue
-        lignes.append(LigneExcel(num, cote, direction, type_doc, service, cond))
+        lignes.append(LigneExcel(num, cote, direction, type_doc, service,
+                                 cond, source))
     return lignes
 
 
@@ -1805,6 +1807,9 @@ class MainWindow(QMainWindow):
         self.feuille = ""
         self.mode_manuel = False
         self._manuel_lignes = []
+        self._nums_excel = set()
+        self._nums_manuelles = set()
+        self._base_num_manuel = 0
         self.entete = []
         self.brutes = []
         self.cols = {}
@@ -2150,10 +2155,10 @@ class MainWindow(QMainWindow):
         stats.addStretch(1)
         lay.addLayout(stats)
 
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 9)
         self.table.setHorizontalHeaderLabels([
-            "Inclure", "Ligne", "Cote", "Direction", "Type documentaire",
-            "Service", "Conditionnement", "Statut"])
+            "Inclure", "Ligne", "Source", "Cote", "Direction",
+            "Type documentaire", "Service", "Conditionnement", "Statut"])
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -2165,10 +2170,11 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
-        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.Stretch)
         header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         self.table.setMinimumHeight(260)
         self.table.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.table, 1)
@@ -2288,67 +2294,93 @@ class MainWindow(QMainWindow):
         self.entete = entete
         self.brutes = brutes
         self.cols = cols
-        self.lignes = construire_lignes(brutes, cols)
+        self.mode_manuel = False
+        self._reconstruire_lignes()
         QApplication.restoreOverrideCursor()
 
         # Allow manual remapping even when automatic detection succeeded.
-        self.cols_btn.setEnabled(True)
-        self.cols_btn.setVisible(True)
-        self._maj_pills()
-        self._remplir_table()
-        self.recalculer()
-        self.status_label.setText(
-            f"Feuille '{feuille}' : {len(self.lignes)} ligne(s) chargée(s).")
+        self._rafraichir_table()
 
     def _choisir_colonnes(self):
-        if self.mode_manuel or not self.brutes:
+        if not self.chemin_excel or not self.brutes:
             return
         dlg = ColonnesDialog(self, self.entete, self.cols)
         if dlg.exec() == QDialog.Accepted:
             self.cols = dlg.values()
-            self.lignes = construire_lignes(self.brutes, self.cols)
-            self._maj_pills()
-            self._remplir_table()
-            self.recalculer()
+            self._reconstruire_lignes()
+            self._rafraichir_table()
 
     # ---------- saisie manuelle ----------
     def ouvrir_saisie_manuelle(self):
-        base = self._manuel_lignes if self.mode_manuel else []
-        dlg = SaisieManuelleDialog(self, base)
+        dlg = SaisieManuelleDialog(self, self._manuel_lignes)
         if dlg.exec() != QDialog.Accepted:
             return
-        self._manuel_lignes = [dict(ligne) for ligne in dlg.lignes]
-        self.charger_saisie_manuelle(self._manuel_lignes)
+        self.charger_saisie_manuelle(dlg.lignes)
 
     def charger_saisie_manuelle(self, lignes):
-        self.mode_manuel = True
-        self.chemin_excel = ""
-        self.feuille = "Saisie manuelle"
-        self.entete = list(ENTETE_MANUELLE)
-        self.brutes = [list(ENTETE_MANUELLE)]
-        for ligne in lignes:
-            self.brutes.append([
+        self._manuel_lignes = [dict(ligne) for ligne in lignes]
+        self.mode_manuel = not bool(self.chemin_excel)
+        if not self.chemin_excel:
+            self.feuille = "Saisie manuelle"
+            self.entete = list(ENTETE_MANUELLE)
+            self.cols = {nom: i for i, nom in enumerate(ENTETE_MANUELLE)}
+            self.brutes = []
+            self.file_label.setText("Saisie manuelle (sans Excel)")
+            self.sheet_combo.blockSignals(True)
+            self.sheet_combo.clear()
+            self.sheet_combo.addItem("Saisie manuelle")
+            self.sheet_combo.blockSignals(False)
+        self._reconstruire_lignes()
+        self._rafraichir_table()
+
+    def _reconstruire_lignes(self):
+        """Fusionne les lignes Excel et les lignes saisies manuellement."""
+        self.lignes = []
+        self._nums_excel = set()
+        self._nums_manuelles = set()
+        if self.chemin_excel and self.brutes and self.cols:
+            self.lignes = construire_lignes(self.brutes, self.cols,
+                                            source="excel")
+            self._nums_excel = {ligne.num for ligne in self.lignes}
+        base = max(self._nums_excel, default=1)
+        self._base_num_manuel = base
+        if not self._manuel_lignes:
+            return
+        brutes = [list(ENTETE_MANUELLE)]
+        for ligne in self._manuel_lignes:
+            brutes.append([
                 ligne.get("cote", ""),
                 ligne.get("direction", ""),
                 ligne.get("type_doc", ""),
                 ligne.get("service", ""),
                 ligne.get("cond", ""),
             ])
-        self.cols = {nom: i for i, nom in enumerate(ENTETE_MANUELLE)}
-        self.lignes = construire_lignes(self.brutes, self.cols)
+        cols = {nom: i for i, nom in enumerate(ENTETE_MANUELLE)}
+        manuelles = construire_lignes(brutes, cols, source="manuel")
+        for i, ligne in enumerate(manuelles):
+            ligne.num = base + 1 + i
+        self.lignes.extend(manuelles)
+        self._nums_manuelles = {ligne.num for ligne in manuelles}
 
-        self.file_label.setText("Saisie manuelle (sans Excel)")
-        self.sheet_combo.blockSignals(True)
-        self.sheet_combo.clear()
-        self.sheet_combo.addItem("Saisie manuelle")
-        self.sheet_combo.blockSignals(False)
-        self.cols_btn.setEnabled(False)
-        self.cols_btn.setVisible(False)
+    def _rafraichir_table(self):
+        if self.chemin_excel:
+            self.cols_btn.setEnabled(True)
+            self.cols_btn.setVisible(True)
+        else:
+            self.cols_btn.setEnabled(False)
+            self.cols_btn.setVisible(False)
         self._maj_pills()
         self._remplir_table()
         self.recalculer()
-        self.status_label.setText(
-            f"Saisie manuelle : {len(self.lignes)} ligne(s).")
+        parties = []
+        if self._nums_excel:
+            parties.append(f"{len(self._nums_excel)} ligne(s) Excel")
+        if self._nums_manuelles:
+            parties.append(f"{len(self._nums_manuelles)} ligne(s) manuelle(s)")
+        if parties:
+            self.status_label.setText("Chargé : " + " + ".join(parties) + ".")
+        else:
+            self.status_label.setText("Aucune ligne chargée.")
 
     def _maj_pills(self):
         for champ, label, requis in CHAMPS:
@@ -2368,11 +2400,17 @@ class MainWindow(QMainWindow):
 
     # ---------- table ----------
     def _vider_table(self):
+        self.chemin_excel = ""
+        self.feuille = ""
+        self.entete = []
+        self.brutes = []
+        self.cols = {}
+        self.mode_manuel = True
         self.table.setRowCount(0)
         self.preview_btn.setEnabled(False)
         self.cols_btn.setEnabled(False)
         self.cols_btn.setVisible(False)
-        self.lignes = []
+        self._reconstruire_lignes()
         self.resultat = Resultat()
         for champ, label, _r in CHAMPS:
             pill = self.col_pills[champ]
@@ -2386,20 +2424,46 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(0)
         self.table.setRowCount(len(self.lignes))
         for r, ligne in enumerate(self.lignes):
+            manuel = getattr(ligne, "source", "excel") == "manuel"
             item = QTableWidgetItem()
             item.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
             item.setCheckState(Qt.Checked)
             item.setTextAlignment(Qt.AlignCenter)
+            item.setToolTip(
+                "Ligne saisie manuellement" if manuel
+                else "Ligne du fichier Excel")
             self.table.setItem(r, 0, item)
 
-            self.table.setItem(r, 1, self._cell(str(ligne.num)))
-            self.table.setItem(r, 2, self._cell(ligne.cote))
-            self.table.setItem(r, 3, self._cell(ligne.direction))
-            self.table.setItem(r, 4, self._cell(ligne.type_doc))
-            self.table.setItem(r, 5, self._cell(ligne.service))
-            self.table.setItem(r, 6, self._cell(
+            source = self._cell("Manuel" if manuel else "Excel")
+            source.setToolTip(
+                "Saisie manuelle : modifiable dans la fenêtre « Saisie "
+                "manuelle »." if manuel else
+                "Issue du fichier Excel : à modifier ou supprimer dans le "
+                "fichier Excel, pas dans l'application.")
+            source.setTextAlignment(Qt.AlignCenter)
+            if manuel:
+                source.setForeground(QColor("#b45309"))
+                police = source.font()
+                police.setBold(True)
+                source.setFont(police)
+
+            numero = (f"M{ligne.num - self._base_num_manuel}" if manuel
+                      else str(ligne.num))
+            self.table.setItem(r, 1, self._cell(numero))
+            self.table.setItem(r, 2, source)
+            self.table.setItem(r, 3, self._cell(ligne.cote))
+            self.table.setItem(r, 4, self._cell(ligne.direction))
+            self.table.setItem(r, 5, self._cell(ligne.type_doc))
+            self.table.setItem(r, 6, self._cell(ligne.service))
+            self.table.setItem(r, 7, self._cell(
                 "" if ligne.cond is None else str(ligne.cond)))
-            self.table.setItem(r, 7, self._cell(""))
+            self.table.setItem(r, 8, self._cell(""))
+            if manuel:
+                fond = QColor(255, 191, 0, 36)
+                for c in range(9):
+                    cellule = self.table.item(r, c)
+                    if cellule is not None:
+                        cellule.setBackground(fond)
         self.table.blockSignals(False)
         self._appliquer_filtre(self.filter_edit.text())
 
@@ -2505,7 +2569,7 @@ class MainWindow(QMainWindow):
         try:
             for row in range(debut, fin):
                 ligne = self.lignes[row]
-                item = self.table.item(row, 7)
+                item = self.table.item(row, 8)
                 statut = resultat.statuts.get(ligne.num, "")
                 if item is not None and item.text() != statut:
                     item.setText(statut)
@@ -2576,9 +2640,13 @@ class MainWindow(QMainWindow):
                 self.table.setRowHidden(r, False)
                 continue
             ligne = self.lignes[r]
+            manuel = getattr(ligne, "source", "excel") == "manuel"
+            numero = (f"m{ligne.num - self._base_num_manuel}" if manuel
+                      else str(ligne.num))
             blob = normaliser(" ".join([
-                str(ligne.num), ligne.cote, ligne.direction, ligne.type_doc,
-                ligne.service, "" if ligne.cond is None else str(ligne.cond)]))
+                numero, ligne.cote, ligne.direction, ligne.type_doc,
+                ligne.service, "" if ligne.cond is None else str(ligne.cond),
+                "manuel" if manuel else "excel"]))
             self.table.setRowHidden(r, texte not in blob)
 
     # ---------- recalcul des décisions ----------
@@ -2596,7 +2664,7 @@ class MainWindow(QMainWindow):
         self.table.blockSignals(True)
         for r, ligne in enumerate(self.lignes):
             statut = self.resultat.statuts.get(ligne.num, "")
-            item = self.table.item(r, 7)
+            item = self.table.item(r, 8)
             if item is not None and item.text() != statut:
                 item.setText(statut)
         self.table.blockSignals(False)
@@ -2681,6 +2749,8 @@ class MainWindow(QMainWindow):
         lignes_par_num = {ligne.num: ligne for ligne in self.lignes}
         changements = {}
         for numero, valeurs in corrections.items():
+            if numero < 1 or numero > len(self.brutes):
+                continue  # ligne manuelle : absente du classeur Excel
             ligne = lignes_par_num.get(numero)
             if ligne is None:
                 QMessageBox.critical(
@@ -2730,8 +2800,8 @@ class MainWindow(QMainWindow):
 
         index_lignes = {ligne.num: index
                         for index, ligne in enumerate(self.lignes)}
-        colonnes_table = {"cote": 2, "direction": 3,
-                          "type_doc": 4, "service": 5}
+        colonnes_table = {"cote": 3, "direction": 4,
+                          "type_doc": 5, "service": 6}
         for numero, valeurs in changements.items():
             index = index_lignes[numero]
             ligne = self.lignes[index]
@@ -2752,21 +2822,15 @@ class MainWindow(QMainWindow):
         if self._gen_thread is not None and self._gen_thread.isRunning():
             return
 
-        if self.mode_manuel:
-            if self.resultat.non_rendus:
-                reponse = QMessageBox.question(
-                    self, "Lignes non imprimées",
-                    f"{len(self.resultat.non_rendus)} ligne(s) ne satisfont "
-                    "pas les critères et ne seront pas imprimées.\n\n"
-                    "Continuer la génération ?",
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-                if reponse != QMessageBox.Yes:
-                    self.status_label.setText("Génération annulée.")
-                    return
-        else:
-            while self.resultat.non_rendus:
+        if self._nums_excel:
+            while True:
+                non_rendus_excel = [
+                    nr for nr in self.resultat.non_rendus
+                    if nr[0] in self._nums_excel]
+                if not non_rendus_excel:
+                    break
                 correction = CorrectionNonRendusDialog(
-                    self, self.resultat.non_rendus, self.lignes, self.cols)
+                    self, non_rendus_excel, self.lignes, self.cols)
                 if correction.exec() != QDialog.Accepted:
                     self.status_label.setText(
                         "Génération annulée ; aucune correction "
@@ -2778,6 +2842,20 @@ class MainWindow(QMainWindow):
                 self.recalculer()
                 if correction.continuer_sans_restants:
                     break
+
+        non_rendus_manuels = [
+            nr for nr in self.resultat.non_rendus
+            if nr[0] in self._nums_manuelles]
+        if non_rendus_manuels:
+            reponse = QMessageBox.question(
+                self, "Lignes manuelles non imprimées",
+                f"{len(non_rendus_manuels)} ligne(s) saisie(s) "
+                "manuellement ne satisfont pas les critères et ne seront "
+                "pas imprimées.\n\nContinuer la génération ?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if reponse != QMessageBox.Yes:
+                self.status_label.setText("Génération annulée.")
+                return
 
         self._construire_plans_apercu()
 

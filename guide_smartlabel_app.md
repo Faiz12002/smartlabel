@@ -106,9 +106,11 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
    Pour renoncer, cliquez sur **« Annuler la modification »**.
 5. Pour **supprimer** une ligne : sélectionnez-la puis cliquez sur
    **« Supprimer la ligne »**.
-6. Cliquez sur **« Utiliser ces lignes »** : elles s'affichent dans le tableau
-   « Lignes » comme si elles venaient d'un Excel. Vous pouvez ensuite faire
-   **« Aperçu avant impression »** puis générer les PDF normalement (§7 à §9).
+6. Cliquez sur **« Utiliser ces lignes »** : elles s'ajoutent au tableau
+   « Lignes », avec **« Manuel »** dans la colonne **Source**. Elles peuvent
+   cohabiter avec les lignes d'un Excel déjà ouvert ; chacune garde son origine.
+   Vous pouvez ensuite faire **« Aperçu avant impression »** puis générer les
+   PDF normalement (§7 à §9).
 
 ### Enregistrer la saisie pour plus tard
 
@@ -121,7 +123,8 @@ les colonnes sont déjà reconnues automatiquement.
 
 ## 5. Comprendre le tableau « Lignes »
 
-Chaque ligne du tableau correspond à une ligne de votre Excel :
+Chaque ligne du tableau correspond à une ligne de votre Excel **ou** à une
+ligne saisie manuellement :
 
 <img src="screenguide/8.png">
 
@@ -129,9 +132,10 @@ Chaque ligne du tableau correspond à une ligne de votre Excel :
 | Colonne | Signification |
 |---|---|
 | **Inclure** | Case cochée = la ligne sera imprimée. Décochez pour l'exclure. |
-| **Ligne** | Numéro de la ligne dans Excel. |
-| **Cote**, **Direction**, **Type documentaire**, **Service**, **Conditionnement** | Les données reprises de l'Excel. |
-| **Statut** | « libre » = emplacement disponible, « Déjà imprimé » = emplacement déjà utilisé (voir §8). |
+| **Ligne** | Numéro de la ligne dans Excel ; pour une ligne manuelle : **M1**, **M2**… (ordre de saisie). |
+| **Source** | **Excel** = ligne du fichier ; **Manuel** = ligne saisie dans l'application. |
+| **Cote**, **Direction**, **Type documentaire**, **Service**, **Conditionnement** | Les données de la ligne. |
+| **Statut** | « Rendue : Boite/Chrono » = sera imprimée ; « Non rendue : … » = ne peut pas l'être (la raison est indiquée). |
 
 En haut du tableau :
 
@@ -148,8 +152,13 @@ Ce sont des lignes qui **ne peuvent pas être imprimées**. Les raisons principa
 - le **Type documentaire** est vide ;
 - la **Direction** ET le **Service** sont vides en même temps.
 
-Deux solutions : corriger les données dans Excel, ou laisser ces lignes de côté
+Deux solutions : corriger les données dans Excel (ligne **Excel**), ou dans la
+fenêtre **« Saisie manuelle »** (ligne **Manuel**), ou laisser ces lignes de côté
 (elles ne seront simplement pas imprimées).
+
+> Les lignes **Excel** ne se modifient pas dans l'application : leur contenu est
+> celui du fichier. Pour les changer, modifiez l'Excel puis rouvrez-le. Les lignes
+> **Manuel**, elles, se modifient dans **« Saisie manuelle »** et restent en place.
 
 ---
 
@@ -237,8 +246,10 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
    > Attention : les corrections sont écrites **directement dans votre fichier Excel**.
    > En cas de doute, travaillez sur une **copie** de votre Excel.
    >
-   > En **saisie manuelle** (sans Excel), cette fenêtre n'apparaît pas : une simple
-   > confirmation vous prévient que les lignes incorrectes ne seront pas imprimées.
+   > La fenêtre de correction ne concerne que les lignes **Excel** ; une ligne
+   > **Manuel** n'est jamais écrite dans le fichier Excel. Si des lignes
+   > manuelles restent non imprimables, une simple confirmation vous prévient
+   > qu'elles ne seront pas imprimées (corrigez-les dans **« Saisie manuelle »**).
 
 3. Choisissez le **dossier de destination** des PDF
    (par défaut : le dossier `output-pdfs` à côté de l'application), puis validez.
