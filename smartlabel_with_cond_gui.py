@@ -2412,6 +2412,9 @@ class MainWindow(QMainWindow):
         self.cols_btn.setVisible(False)
         self._reconstruire_lignes()
         self.resultat = Resultat()
+        if self.lignes:
+            self._remplir_table()
+            self.recalculer()
         for champ, label, _r in CHAMPS:
             pill = self.col_pills[champ]
             pill.setText(label)
