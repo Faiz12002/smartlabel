@@ -142,10 +142,17 @@ En haut du tableau :
 
 - **Filtrer** : tapez un mot (cote, direction, type…) pour retrouver des lignes.
 - **Tout sélectionner** / **Tout désélectionner** : coche ou décoche toutes les lignes.
-- **Supprimer la ligne** : supprime la ligne sélectionnée (également avec la touche
-  **Suppr** ou un clic droit sur la ligne). Les lignes **Manuel** sont toujours
-  supprimables et ne touchent jamais le fichier Excel. Les lignes **Excel** ne sont
-  supprimables que si l'option est activée dans **« Préférences »** (§5 bis).
+- **Sélection pour suppression** : cliquez sur une ligne, puis utilisez
+  **Maj+flèches**, **Maj+clic**, **Ctrl+clic** ou **Ctrl+A**, comme dans un
+  tableur. La sélection (surbrillance) sert **uniquement à supprimer** : elle ne
+  modifie jamais la colonne **Inclure**, qui reste le choix des lignes à imprimer.
+- **Supprimer la ligne** / **Supprimer les N lignes** : supprime toutes les lignes
+  sélectionnées (également avec la touche **Suppr** ou un clic droit). Les lignes
+  **Manuel** sont toujours supprimables et ne touchent jamais le fichier Excel.
+  Les lignes **Excel** ne sont supprimables que si l'option est activée dans
+  **« Préférences »** (§5 bis) ; si la sélection mélange des lignes Excel
+  interdites et des lignes manuelles, rien n'est supprimé et un message explique
+  pourquoi.
 - Les compteurs **Boite**, **Chrono**, **Non rendues**, **Sélection** se mettent à jour
   automatiquement.
 
@@ -326,6 +333,7 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Une image ne s'affiche pas | Vérifiez que la case est cochée, que le fichier existe toujours et que le format est PNG/JPG/JPEG/BMP/GIF. |
 | Beaucoup de lignes « Non rendues » | Corrigez l'Excel : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
 | Je ne peux pas supprimer une ligne Excel | Ouvrez **« Préférences »** et cochez « Autoriser la suppression des lignes Excel dans le tableau ». |
+| Comment supprimer plusieurs lignes d'un coup ? | Cliquez sur la première ligne puis **Maj+flèches** (ou **Maj+clic**, **Ctrl+clic**, **Ctrl+A**), puis **« Supprimer les N lignes »** ou la touche **Suppr**. Cette sélection est indépendante de la colonne **Inclure**. |
 | Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
 | Je veux réutiliser une saisie manuelle plus tard | Dans la fenêtre « Saisie manuelle », cliquez sur « Enregistrer en Excel… », puis rouvrez ce fichier avec « Ouvrir un classeur ». |

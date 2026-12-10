@@ -2558,7 +2558,7 @@ class MainWindow(QMainWindow):
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setSortingEnabled(False)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -2899,101 +2899,175 @@ class MainWindow(QMainWindow):
             self._timer_recalc.start()
 
     # ---------- suppression des lignes ----------
-    def _ligne_courante_manuelle(self):
-        r = self.table.currentRow()
-        if 0 <= r < len(self.lignes):
-            return r, getattr(self.lignes[r], "source", "excel") == "manuel"
-        return -1, False
+    @staticmethod
+    def _est_manuelle(ligne):
+        return getattr(ligne, "source", "excel") == "manuel"
+
+    def _rangs_selectionnes(self):
+        modele = self.table.selectionModel()
+        if modele is None:
+            return []
+        rangs = {index.row() for index in modele.selectedRows()}
+        if not rangs:
+            rangs = {index.row() for index in modele.selectedIndexes()}
+        return sorted(r for r in rangs if 0 <= r < len(self.lignes))
+
+    def _lignes_selectionnees(self):
+        return [(r, self.lignes[r]) for r in self._rangs_selectionnes()]
 
     def _ligne_supprimable(self, r):
         if not (0 <= r < len(self.lignes)):
             return False
-        if getattr(self.lignes[r], "source", "excel") == "manuel":
+        if self._est_manuelle(self.lignes[r]):
             return True
         return bool(self.excel_suppression)
+
+    def _selection_supprimable(self, lignes):
+        return bool(lignes) and all(
+            self._ligne_supprimable(r) for r, _ligne in lignes)
 
     def _maj_bouton_suppression(self):
         if not hasattr(self, "btn_supprimer_ligne"):
             return
-        r, manuel = self._ligne_courante_manuelle()
-        self.btn_supprimer_ligne.setEnabled(self._ligne_supprimable(r))
-        if r < 0:
-            self.btn_supprimer_ligne.setToolTip(
-                "Sélectionnez une ligne à supprimer.")
-        elif manuel:
-            numero = self.lignes[r].num - self._base_num_manuel
-            self.btn_supprimer_ligne.setToolTip(
-                f"Supprimer la ligne manuelle M{numero} (l'Excel est "
-                "conservé)")
-        elif self.excel_suppression:
-            if self.excel_suppression_ecrire:
-                tip = "Supprimer cette ligne Excel du fichier Excel."
+        lignes = self._lignes_selectionnees()
+        bouton = self.btn_supprimer_ligne
+        n = len(lignes)
+        bouton.setText("Supprimer la ligne" if n <= 1
+                       else f"Supprimer les {n} lignes")
+        bouton.setEnabled(self._selection_supprimable(lignes))
+        if n == 0:
+            bouton.setToolTip(
+                "Sélectionnez une ou plusieurs lignes à supprimer "
+                "(Maj+flèches, Ctrl+clic ou Maj+clic).")
+            return
+        manuelles = sum(1 for _r, ligne in lignes if self._est_manuelle(ligne))
+        excel = n - manuelles
+        if excel and not self.excel_suppression:
+            bouton.setToolTip(
+                f"Sélection : {manuelles} manuelle(s), {excel} Excel. "
+                "La suppression des lignes Excel est désactivée dans "
+                "« Préférences ».")
+            return
+        if n == 1:
+            if manuelles:
+                numero = lignes[0][1].num - self._base_num_manuel
+                bouton.setToolTip(
+                    f"Supprimer la ligne manuelle M{numero} (l'Excel est "
+                    "conservé)")
+            elif self.excel_suppression_ecrire:
+                bouton.setToolTip("Supprimer cette ligne Excel du fichier Excel.")
             else:
-                tip = ("Masquer cette ligne Excel pour la session "
-                       "(fichier Excel conservé).")
-            self.btn_supprimer_ligne.setToolTip(tip)
-        else:
-            self.btn_supprimer_ligne.setToolTip(
-                "Les lignes Excel ne se suppriment pas ici. Activez "
-                "« Préférences » → suppression des lignes Excel.")
+                bouton.setToolTip(
+                    "Masquer cette ligne Excel pour la session "
+                    "(fichier Excel conservé).")
+            return
+        effet = ("supprimées du fichier Excel"
+                 if self.excel_suppression_ecrire else
+                 "masquées pour cette session (fichier Excel conservé)")
+        bouton.setToolTip(
+            f"Supprimer {manuelles} ligne(s) manuelle(s)"
+            + (f" et {excel} ligne(s) Excel ({effet})" if excel else "") + ".")
 
     def _supprimer_ligne_selectionnee(self):
-        r, manuel = self._ligne_courante_manuelle()
-        if r < 0:
+        lignes = self._lignes_selectionnees()
+        if not lignes:
             return
-        ligne = self.lignes[r]
-        if manuel:
-            numero = ligne.num - self._base_num_manuel
+        manuelles = [ligne for _r, ligne in lignes
+                     if self._est_manuelle(ligne)]
+        excel = [ligne for _r, ligne in lignes
+                 if not self._est_manuelle(ligne)]
+        if excel and not self.excel_suppression:
+            QMessageBox.information(
+                self, "Suppression impossible",
+                "La suppression des lignes Excel dans le fichier Excel est "
+                "désactivée.\n\n"
+                f"Sélection : {len(manuelles)} ligne(s) manuelle(s), "
+                f"{len(excel)} ligne(s) Excel.\n\n"
+                "Retirez les lignes Excel de la sélection ou activez "
+                "« Préférences » → suppression des lignes Excel.")
+            return
+
+        n = len(lignes)
+        if n == 1:
+            ligne = lignes[0][1]
+            if manuelles:
+                numero = ligne.num - self._base_num_manuel
+                reponse = QMessageBox.question(
+                    self, "Supprimer la ligne manuelle",
+                    f"Supprimer la ligne M{numero} (cote « {ligne.cote} ») ?\n\n"
+                    "Le fichier Excel n'est pas modifié.",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if reponse != QMessageBox.Yes:
+                    return
+            else:
+                if self.excel_suppression_ecrire:
+                    effet = "La ligne sera supprimée du fichier Excel."
+                else:
+                    effet = ("La ligne sera masquée pour cette session "
+                             "uniquement ; le fichier Excel n'est pas modifié.")
+                reponse = QMessageBox.question(
+                    self, "Supprimer la ligne Excel",
+                    f"Supprimer la ligne {ligne.num} (cote « {ligne.cote} ») ?\n\n"
+                    f"{effet}", QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No)
+                if reponse != QMessageBox.Yes:
+                    return
+        else:
+            details = [f"• {len(manuelles)} ligne(s) manuelle(s) seront "
+                       "retirées."]
+            if excel:
+                if self.excel_suppression_ecrire:
+                    details.append(
+                        f"• {len(excel)} ligne(s) Excel seront supprimées du "
+                        "fichier Excel.")
+                else:
+                    details.append(
+                        f"• {len(excel)} ligne(s) Excel seront masquées pour "
+                        "cette session (fichier Excel conservé).")
             reponse = QMessageBox.question(
-                self, "Supprimer la ligne manuelle",
-                f"Supprimer la ligne M{numero} (cote « {ligne.cote} ») ?\n\n"
-                "Le fichier Excel n'est pas modifié.",
+                self, "Supprimer les lignes sélectionnées",
+                f"Supprimer {n} ligne(s) sélectionnée(s) ?\n\n"
+                + "\n".join(details),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if reponse != QMessageBox.Yes:
                 return
-            index = numero - 1
-            if not (0 <= index < len(self._manuel_lignes)):
-                return
-            del self._manuel_lignes[index]
+
+        index_manuels = sorted({
+            ligne.num - self._base_num_manuel - 1 for ligne in manuelles},
+            reverse=True)
+        for index in index_manuels:
+            if 0 <= index < len(self._manuel_lignes):
+                del self._manuel_lignes[index]
+
+        numeros = sorted({ligne.num for ligne in excel})
+        if numeros:
+            if self.excel_suppression_ecrire:
+                if not self._supprimer_lignes_du_classeur(numeros):
+                    self._reconstruire_lignes()
+                    self._rafraichir_table()
+                    return
+            else:
+                for numero in sorted(numeros, reverse=True):
+                    if 1 <= numero <= len(self.brutes):
+                        del self.brutes[numero - 1]
+                self._reconstruire_lignes()
+                self._rafraichir_table()
+        else:
             self._reconstruire_lignes()
             self._rafraichir_table()
-            self.status_label.setText(f"Ligne manuelle M{numero} supprimée.")
-            return
 
-        if not self.excel_suppression:
-            QMessageBox.information(
-                self, "Suppression impossible",
-                "La suppression des lignes Excel est désactivée.\n\n"
-                "Activez-la dans « Préférences » (bouton en haut de la "
-                "fenêtre), ou supprimez la ligne dans le fichier Excel.")
-            return
-        if self.excel_suppression_ecrire:
-            effet = "La ligne sera supprimée du fichier Excel."
-        else:
-            effet = ("La ligne sera masquée pour cette session uniquement ; "
-                     "le fichier Excel n'est pas modifié.")
-        reponse = QMessageBox.question(
-            self, "Supprimer la ligne Excel",
-            f"Supprimer la ligne {ligne.num} (cote « {ligne.cote} ») ?\n\n"
-            f"{effet}", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if reponse != QMessageBox.Yes:
-            return
-        numero = ligne.num
-        if self.excel_suppression_ecrire:
-            if not self._supprimer_ligne_du_classeur(numero):
-                return
-            self.status_label.setText(
-                f"Ligne Excel {numero} supprimée du fichier.")
-        else:
-            if not (1 <= numero <= len(self.brutes)):
-                return
-            del self.brutes[numero - 1]
-            self._reconstruire_lignes()
-            self._rafraichir_table()
-            self.status_label.setText(
-                "Ligne Excel masquée pour cette session.")
+        details = []
+        if manuelles:
+            details.append(f"{len(manuelles)} manuelle(s)")
+        if excel:
+            details.append(f"{len(excel)} Excel")
+        self.status_label.setText(
+            f"{n} ligne(s) supprimée(s) : " + " + ".join(details) + ".")
+        self._maj_bouton_suppression()
 
-    def _supprimer_ligne_du_classeur(self, numero):
+    def _supprimer_lignes_du_classeur(self, numeros):
+        if not numeros:
+            return True
         classeur = None
         try:
             classeur = load_workbook(
@@ -3003,12 +3077,13 @@ class MainWindow(QMainWindow):
                 raise ValueError(
                     f"La feuille '{self.feuille}' n'existe plus dans le "
                     "classeur.")
-            classeur[self.feuille].delete_rows(numero, 1)
+            for numero in sorted(set(numeros), reverse=True):
+                classeur[self.feuille].delete_rows(numero, 1)
             classeur.save(self.chemin_excel)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             QMessageBox.critical(
                 self, "Suppression impossible",
-                f"La ligne n'a pas été supprimée : {exc}")
+                f"Les lignes n'ont pas été supprimées : {exc}")
             return False
         finally:
             if classeur is not None:
@@ -3016,19 +3091,31 @@ class MainWindow(QMainWindow):
         self.charger_feuille(self.feuille)
         return True
 
+    def _supprimer_ligne_du_classeur(self, numero):
+        return self._supprimer_lignes_du_classeur([numero])
+
     def _menu_lignes(self, pos):
         r = self.table.rowAt(pos.y())
         if r < 0 or r >= len(self.lignes):
             return
-        self.table.selectRow(r)
-        manuel = getattr(self.lignes[r], "source", "excel") == "manuel"
+        if r not in self._rangs_selectionnes():
+            self.table.selectRow(r)
+        lignes = self._lignes_selectionnees()
+        if not lignes:
+            return
+        manuelles = [ligne for _r, ligne in lignes
+                     if self._est_manuelle(ligne)]
+        excel = len(lignes) - len(manuelles)
         menu = QMenu(self)
-        action = menu.addAction(
-            "Supprimer la ligne manuelle" if manuel
-            else "Supprimer la ligne Excel")
-        action.setEnabled(self._ligne_supprimable(r))
+        if len(lignes) == 1:
+            texte = ("Supprimer la ligne manuelle" if manuelles
+                     else "Supprimer la ligne Excel")
+        else:
+            texte = f"Supprimer les {len(lignes)} lignes sélectionnées"
+        action = menu.addAction(texte)
+        action.setEnabled(self._selection_supprimable(lignes))
         action.triggered.connect(self._supprimer_ligne_selectionnee)
-        if not manuel and not self.excel_suppression:
+        if excel and not self.excel_suppression:
             menu.addSeparator()
             info = menu.addAction(
                 "Activez la suppression des lignes Excel dans Préférences")
