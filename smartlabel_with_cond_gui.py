@@ -71,9 +71,11 @@ def _restore_vscode_snap_environment() -> None:
 _restore_vscode_snap_environment()
 
 from PySide6.QtCore import (
+    QEvent,
     QPointF,
     QRectF,
     QSettings,
+    QStringListModel,
     Qt,
     QThread,
     QTimer,
@@ -95,6 +97,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QCompleter,
     QDialog,
     QFileDialog,
     QFrame,
@@ -106,9 +109,11 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QProgressDialog,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -779,11 +784,71 @@ def lire_lignes(chemin, feuille):
     return entete, brutes
 
 
-def construire_lignes(brutes, cols, source="excel"):
+def formater_cote(cote, digits):
+    """Complète une cote numérique par des zéros à gauche (`digits`)."""
+    texte = ("" if cote is None else str(cote)).strip()
+    if not digits or digits <= 0 or not texte.isdigit():
+        return texte
+    return str(int(texte)).zfill(int(digits))
+
+
+def parser_liste(texte):
+    """Transforme un texte multiligne en liste de valeurs uniques."""
+    valeurs = []
+    for ligne in str(texte or "").splitlines():
+        valeur = ligne.strip()
+        if valeur and valeur not in valeurs:
+            valeurs.append(valeur)
+    return valeurs
+
+
+def joindre_liste(valeurs):
+    return "\n".join(str(valeur) for valeur in (valeurs or []))
+
+
+def detecter_largeur_cote(chemin, feuille, index_col):
+    """Déduit la largeur des cotes numériques du fichier Excel.
+
+    Tient compte du format d'affichage des cellules (ex. 0000) et retourne
+    None si aucune cote numérique n'est trouvée.
+    """
+    if index_col is None:
+        return None
+    classeur = None
+    largeur = 0
+    try:
+        classeur = load_workbook(chemin, data_only=False, read_only=True)
+        if feuille not in classeur.sheetnames:
+            return None
+        feuille_obj = classeur[feuille]
+        for (cellule,) in feuille_obj.iter_rows(
+                min_row=2, min_col=index_col + 1, max_col=index_col + 1):
+            valeur = cellule.value
+            if valeur is None:
+                continue
+            if isinstance(valeur, float) and valeur.is_integer():
+                valeur = int(valeur)
+            texte = str(valeur).strip()
+            if not texte.isdigit():
+                continue
+            taille = len(texte)
+            nombre_format = str(cellule.number_format or "").strip()
+            if nombre_format and set(nombre_format) == {"0"}:
+                taille = max(taille, len(nombre_format))
+            largeur = max(largeur, taille)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    finally:
+        if classeur is not None:
+            classeur.close()
+    return largeur or None
+
+
+def construire_lignes(brutes, cols, source="excel", cote_digits=4):
     """Construit la liste des LigneExcel à partir des index de colonnes."""
     lignes = []
     for num, ligne in enumerate(brutes[1:], start=2):
-        cote = txt_col(ligne, cols.get("cote"))
+        cote = formater_cote(txt_col(ligne, cols.get("cote")), cote_digits)
         direction = txt_col(ligne, cols.get("direction"))
         type_doc = txt_col(ligne, cols.get("typedocumentaire"))
         service = txt_col(ligne, cols.get("service"))
@@ -834,7 +899,7 @@ def construire_etiquettes(lignes_selectionnees, toutes_lignes) -> Resultat:
         if not ligne.cote:
             res.non_rendus.append((ligne.num, "sans cote", "'cote' vide"))
             continue
-        texte_cote = ligne.cote.zfill(4) if ligne.cote.isdigit() else ligne.cote
+        texte_cote = ligne.cote
         groupes.setdefault(texte_cote, []).append(ligne)
 
     bloques = {}  # num -> motif
@@ -892,7 +957,7 @@ def construire_etiquettes(lignes_selectionnees, toutes_lignes) -> Resultat:
         elif ligne.num not in nums_selectionnes:
             res.statuts[ligne.num] = "Exclue"
         else:
-            cote = ligne.cote.zfill(4) if ligne.cote.isdigit() else ligne.cote
+            cote = ligne.cote
             dests = res.dests_par_cote.get(cote)
             res.statuts[ligne.num] = (
                 f"Rendue : {libelle_dests(dests)}" if dests else "Non rendue")
@@ -1782,12 +1847,22 @@ def ecrire_lignes_manuelles(chemin, lignes):
 class SaisieManuelleDialog(QDialog):
     """Ajoute des lignes d'étiquettes sans fichier Excel."""
 
-    def __init__(self, parent=None, lignes=None):
+    def __init__(self, parent=None, lignes=None, listes=None,
+                 cote_digits=0):
         super().__init__(parent)
         self.setWindowTitle("Saisie manuelle")
         self.resize(780, 540)
         self.lignes = [dict(ligne) for ligne in (lignes or [])]
         self._index_edition = None
+        self.cote_digits = int(cote_digits or 0)
+        self._listes = {
+            "direction": list((listes or {}).get("direction") or []),
+            "typedocumentaire": list(
+                (listes or {}).get("typedocumentaire") or []),
+            "service": list((listes or {}).get("service") or []),
+        }
+        self._modeles_completion = {}
+        self._champs_completion = {}
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -1812,6 +1887,20 @@ class SaisieManuelleDialog(QDialog):
         self.champ_service.setPlaceholderText("Service")
         self.combo_cond = QComboBox()
         self.combo_cond.addItems(COND_MANUELLE)
+        for champ, widget in (
+                ("direction", self.champ_direction),
+                ("typedocumentaire", self.champ_type),
+                ("service", self.champ_service)):
+            modele = QStringListModel(self._listes[champ], self)
+            completer = QCompleter(modele, widget)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCompletionMode(QCompleter.PopupCompletion)
+            completer.setMaxVisibleItems(8)
+            widget.setCompleter(completer)
+            widget.installEventFilter(self)
+            self._modeles_completion[champ] = modele
+            self._champs_completion[champ] = widget
         champs = (
             ("Cote *", self.champ_cote),
             ("Direction", self.champ_direction),
@@ -1917,6 +2006,15 @@ class SaisieManuelleDialog(QDialog):
             "Enregistrer la modification" if en_edition
             else "Ajouter la ligne")
 
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.FocusIn:
+            completer = getattr(obj, "completer", lambda: None)()
+            if (completer is not None and obj in self._champs_completion.values()
+                    and not obj.text().strip()):
+                completer.setCompletionPrefix("")
+                completer.complete()
+        return super().eventFilter(obj, event)
+
     def _vider_formulaire(self):
         self.champ_cote.clear()
         self.champ_direction.clear()
@@ -1952,7 +2050,8 @@ class SaisieManuelleDialog(QDialog):
         return item
 
     def _ajouter(self):
-        cote = self.champ_cote.text().strip()
+        cote = formater_cote(self.champ_cote.text().strip(),
+                             self.cote_digits)
         if not cote:
             QMessageBox.warning(self, "Cote obligatoire",
                                 "Renseignez au moins la cote.")
@@ -2022,12 +2121,27 @@ class PreferencesDialog(QDialog):
     """Choix de l'impact des actions sur le fichier Excel."""
 
     def __init__(self, parent=None, corrections=True, suppression=False,
-                 suppression_ecrire=True, slots_mode="auto", remplis=None):
+                 suppression_ecrire=True, slots_mode="auto", remplis=None,
+                 cote_digits=4, listes=None):
         super().__init__(parent)
         self.setWindowTitle("Préférences")
-        self.resize(620, 500)
+        self.resize(720, 720)
+        self._listes = {
+            "direction": list((listes or {}).get("direction") or []),
+            "typedocumentaire": list(
+                (listes or {}).get("typedocumentaire") or []),
+            "service": list((listes or {}).get("service") or []),
+        }
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 10, 10, 10)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        contenu = QWidget()
+        layout = QVBoxLayout(contenu)
+        scroll.setWidget(contenu)
+        outer.addWidget(scroll, 1)
         titre = QLabel("Fichier Excel")
         titre.setProperty("role", "pagetitle")
         layout.addWidget(titre)
@@ -2068,6 +2182,42 @@ class PreferencesDialog(QDialog):
         separateur.setProperty("role", "separator")
         layout.addWidget(separateur)
 
+        titre_cote = QLabel("Format de la cote")
+        titre_cote.setProperty("role", "pagetitle")
+        layout.addWidget(titre_cote)
+        hint_cote = QLabel(
+            "Les cotes composées uniquement de chiffres sont complétées par "
+            "des zéros à gauche. Quand un fichier Excel est chargé, la "
+            "largeur détectée dans ce fichier est prioritaire, y compris pour "
+            "la saisie manuelle.")
+        hint_cote.setWordWrap(True)
+        hint_cote.setProperty("role", "hint")
+        layout.addWidget(hint_cote)
+        ligne_cote = QHBoxLayout()
+        label_cote = QLabel("Nombre de chiffres")
+        label_cote.setProperty("role", "fieldlabel")
+        ligne_cote.addWidget(label_cote)
+        self.spin_cote = QSpinBox()
+        self.spin_cote.setRange(0, 12)
+        self.spin_cote.setSpecialValueText("Aucun format")
+        self.spin_cote.setSuffix(" chiffre(s)")
+        try:
+            digits = int(cote_digits)
+        except (TypeError, ValueError):
+            digits = 4
+        self.spin_cote.setValue(max(0, min(digits, 12)))
+        self.spin_cote.setToolTip(
+            "Exemple avec 4 : 1 devient 0001, 45 devient 0045, 392 devient "
+            "0392. « Aucun format » conserve la cote telle que saisie.")
+        ligne_cote.addWidget(self.spin_cote)
+        ligne_cote.addStretch(1)
+        layout.addLayout(ligne_cote)
+
+        separateur2 = QFrame()
+        separateur2.setFrameShape(QFrame.HLine)
+        separateur2.setProperty("role", "separator")
+        layout.addWidget(separateur2)
+
         titre_slots = QLabel("Emplacements des planches")
         titre_slots.setProperty("role", "pagetitle")
         layout.addWidget(titre_slots)
@@ -2096,6 +2246,41 @@ class PreferencesDialog(QDialog):
         layout.addWidget(self.hint_slots_manuel)
         self.chk_slots_auto.toggled.connect(self._maj_etats_slots)
 
+        separateur3 = QFrame()
+        separateur3.setFrameShape(QFrame.HLine)
+        separateur3.setProperty("role", "separator")
+        layout.addWidget(separateur3)
+
+        titre_listes = QLabel("Listes prédéfinies")
+        titre_listes.setProperty("role", "pagetitle")
+        layout.addWidget(titre_listes)
+        hint_listes = QLabel(
+            "Une valeur par ligne. Ces listes proposent une autocomplétion "
+            "dans la fenêtre « Saisie manuelle » pour la direction, le type "
+            "documentaire et le service.")
+        hint_listes.setWordWrap(True)
+        hint_listes.setProperty("role", "hint")
+        layout.addWidget(hint_listes)
+        grille_listes = QGridLayout()
+        grille_listes.setHorizontalSpacing(10)
+        grille_listes.setVerticalSpacing(8)
+        self.edit_listes = {}
+        for ligne, (cle, libelle) in enumerate((
+                ("direction", "Directions"),
+                ("typedocumentaire", "Types documentaires"),
+                ("service", "Services"))):
+            label = QLabel(libelle)
+            label.setProperty("role", "fieldlabel")
+            label.setAlignment(Qt.AlignTop)
+            grille_listes.addWidget(label, ligne, 0)
+            edit = QPlainTextEdit()
+            edit.setPlaceholderText("Une valeur par ligne")
+            edit.setFixedHeight(86)
+            edit.setPlainText("\n".join(self._listes.get(cle, [])))
+            grille_listes.addWidget(edit, ligne, 1)
+            self.edit_listes[cle] = edit
+        layout.addLayout(grille_listes)
+
         layout.addStretch(1)
         boutons = QHBoxLayout()
         boutons.addStretch(1)
@@ -2108,7 +2293,7 @@ class PreferencesDialog(QDialog):
         ok.clicked.connect(self.accept)
         ok.setDefault(True)
         boutons.addWidget(ok)
-        layout.addLayout(boutons)
+        outer.addLayout(boutons)
 
         self._maj_etats()
         self._maj_etats_slots()
@@ -2128,6 +2313,14 @@ class PreferencesDialog(QDialog):
 
     def mode_remplissage(self):
         return "auto" if self.chk_slots_auto.isChecked() else "manuel"
+
+    def cote_digits(self):
+        return self.spin_cote.value()
+
+    def listes_predefinies(self):
+        return {
+            cle: parser_liste(edit.toPlainText())
+            for cle, edit in self.edit_listes.items()}
 
 
 class MainWindow(QMainWindow):
@@ -2152,6 +2345,10 @@ class MainWindow(QMainWindow):
         self.etats = charger_etats()
         self.sombre = False
         self.slots_mode = "auto"
+        self.cote_digits = 4
+        self.largeur_cote_excel = None
+        self.listes_predefinies = {
+            "direction": [], "typedocumentaire": [], "service": []}
         self._charger_preferences()
 
         self._timer_recalc = QTimer(self)
@@ -2222,6 +2419,19 @@ class MainWindow(QMainWindow):
             "excel/suppression_ecrire", True, type=bool)
         mode = settings.value("slots/mode", "auto")
         self.slots_mode = mode if mode in ("auto", "manuel") else "auto"
+        try:
+            digits = int(settings.value("cote/digits", 4))
+        except (TypeError, ValueError):
+            digits = 4
+        self.cote_digits = max(0, min(digits, 12))
+        self.listes_predefinies = {
+            "direction": parser_liste(
+                settings.value("listes/directions", "")),
+            "typedocumentaire": parser_liste(
+                settings.value("listes/types", "")),
+            "service": parser_liste(
+                settings.value("listes/services", "")),
+        }
 
     def _sauver_preferences(self):
         settings = self._settings()
@@ -2230,12 +2440,21 @@ class MainWindow(QMainWindow):
         settings.setValue(
             "excel/suppression_ecrire", self.excel_suppression_ecrire)
         settings.setValue("slots/mode", self.slots_mode)
+        settings.setValue("cote/digits", int(self.cote_digits))
+        settings.setValue("listes/directions",
+                          joindre_liste(self.listes_predefinies["direction"]))
+        settings.setValue("listes/types",
+                          joindre_liste(self.listes_predefinies["typedocumentaire"]))
+        settings.setValue("listes/services",
+                          joindre_liste(self.listes_predefinies["service"]))
         settings.sync()
 
     def ouvrir_preferences(self):
         dlg = PreferencesDialog(
             self, self.excel_corrections, self.excel_suppression,
-            self.excel_suppression_ecrire, self.slots_mode)
+            self.excel_suppression_ecrire, self.slots_mode,
+            cote_digits=self.cote_digits,
+            listes=self.listes_predefinies)
         if dlg.exec() != QDialog.Accepted:
             return
         self._appliquer_preferences(dlg)
@@ -2244,7 +2463,11 @@ class MainWindow(QMainWindow):
         (self.excel_corrections, self.excel_suppression,
          self.excel_suppression_ecrire) = dlg.valeurs()
         self.slots_mode = dlg.mode_remplissage()
+        self.cote_digits = dlg.cote_digits()
+        self.listes_predefinies = dlg.listes_predefinies()
         self._sauver_preferences()
+        self._reconstruire_lignes()
+        self._rafraichir_table()
         self._maj_bouton_suppression()
         self._maj_slots()
         self.status_label.setText("Préférences enregistrées.")
@@ -2702,6 +2925,8 @@ class MainWindow(QMainWindow):
         self.brutes = brutes
         self.cols = cols
         self.mode_manuel = False
+        self.largeur_cote_excel = detecter_largeur_cote(
+            self.chemin_excel, feuille, cols.get("cote"))
         self._reconstruire_lignes()
         QApplication.restoreOverrideCursor()
 
@@ -2714,12 +2939,16 @@ class MainWindow(QMainWindow):
         dlg = ColonnesDialog(self, self.entete, self.cols)
         if dlg.exec() == QDialog.Accepted:
             self.cols = dlg.values()
+            self.largeur_cote_excel = detecter_largeur_cote(
+                self.chemin_excel, self.feuille, self.cols.get("cote"))
             self._reconstruire_lignes()
             self._rafraichir_table()
 
     # ---------- saisie manuelle ----------
     def ouvrir_saisie_manuelle(self):
-        dlg = SaisieManuelleDialog(self, self._manuel_lignes)
+        dlg = SaisieManuelleDialog(
+            self, self._manuel_lignes, self.listes_predefinies,
+            self.cote_digits_effectif())
         if dlg.exec() != QDialog.Accepted:
             return
         self.charger_saisie_manuelle(dlg.lignes)
@@ -2740,14 +2969,21 @@ class MainWindow(QMainWindow):
         self._reconstruire_lignes()
         self._rafraichir_table()
 
+    def cote_digits_effectif(self):
+        if self.chemin_excel and self.largeur_cote_excel:
+            return self.largeur_cote_excel
+        return self.cote_digits
+
     def _reconstruire_lignes(self):
         """Fusionne les lignes Excel et les lignes saisies manuellement."""
         self.lignes = []
         self._nums_excel = set()
         self._nums_manuelles = set()
+        digits = self.cote_digits_effectif()
         if self.chemin_excel and self.brutes and self.cols:
             self.lignes = construire_lignes(self.brutes, self.cols,
-                                            source="excel")
+                                            source="excel",
+                                            cote_digits=digits)
             self._nums_excel = {ligne.num for ligne in self.lignes}
         base = max(self._nums_excel, default=1)
         self._base_num_manuel = base
@@ -2763,7 +2999,8 @@ class MainWindow(QMainWindow):
                 ligne.get("cond", ""),
             ])
         cols = {nom: i for i, nom in enumerate(ENTETE_MANUELLE)}
-        manuelles = construire_lignes(brutes, cols, source="manuel")
+        manuelles = construire_lignes(brutes, cols, source="manuel",
+                                      cote_digits=digits)
         for i, ligne in enumerate(manuelles):
             ligne.num = base + 1 + i
         self.lignes.extend(manuelles)
@@ -2822,6 +3059,7 @@ class MainWindow(QMainWindow):
         self.entete = []
         self.brutes = []
         self.cols = {}
+        self.largeur_cote_excel = None
         self.mode_manuel = True
         self.table.setRowCount(0)
         self.preview_btn.setEnabled(False)
@@ -3439,6 +3677,9 @@ class MainWindow(QMainWindow):
                 if self.cols.get(champ) is None:
                     continue
                 valeur = str(valeur).strip()
+                if attribut == "cote":
+                    valeur = formater_cote(
+                        valeur, self.cote_digits_effectif())
                 actuelle = str(getattr(ligne, attribut) or "").strip()
                 if valeur != actuelle:
                     changements.setdefault(numero, {})[attribut] = valeur

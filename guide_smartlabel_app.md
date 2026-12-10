@@ -93,10 +93,12 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
 
 1. En haut à droite, cliquez sur **« Saisie manuelle »**.
 2. Remplissez les champs :
-   - **Cote \*** (obligatoire)
-   - **Direction**
-   - **Type documentaire**
-   - **Service**
+   - **Cote \*** (obligatoire) : une cote numérique est complétée par des zéros
+     à gauche selon le format configuré (§5 bis), ou selon le format du fichier
+     Excel ouvert (par exemple `1` devient `0001`).
+   - **Direction**, **Type documentaire**, **Service** : l'autocomplétion
+     propose les valeurs des **listes prédéfinies** (§5 bis) dès que vous tapez,
+     et la liste complète s'affiche quand le champ est vide.
    - **Conditionnement** : choisissez **Boite** ou **Chrono**
 3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée).
    La ligne apparaît dans le tableau du bas. Répétez pour chaque étiquette.
@@ -205,6 +207,29 @@ Une seule case à cocher, dans la même fenêtre **« Préférences »** :
 
 Le mode actif est affiché à côté de **« Emplacements mémorisés »** en bas de la
 fenêtre.
+
+### Format de la cote
+
+Dans la même fenêtre **« Préférences »**, le réglage **« Nombre de chiffres »**
+complète les cotes composées uniquement de chiffres par des **zéros à gauche** :
+avec 4, `1` devient `0001`, `45` devient `0045`, `392` devient `0392`. Une cote
+plus longue que le format est conservée telle quelle ; une cote non numérique
+(lettres, tirets…) n'est pas modifiée. La valeur **« Aucun format »** conserve la
+cote telle que saisie.
+
+> **Priorité au fichier Excel** : dès qu'un classeur est ouvert, la largeur des
+> cotes numériques détectée dans ce fichier (y compris le format d'affichage des
+> cellules, par exemple `0000`) s'applique à **toutes** les lignes, y compris la
+> saisie manuelle, même si le réglage indique un autre nombre de chiffres.
+> Sans fichier Excel, c'est le réglage qui s'applique.
+
+### Listes prédéfinies
+
+Toujours dans **« Préférences »**, les zones **Directions**, **Types
+documentaires** et **Services** acceptent **une valeur par ligne**. Ces listes
+sont mémorisées et proposées en autocomplétion dans la fenêtre **« Saisie
+manuelle »** : tapez quelques lettres pour filtrer, ou ouvrez le champ vide pour
+voir la liste complète.
 
 ---
 
@@ -333,6 +358,8 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Une image ne s'affiche pas | Vérifiez que la case est cochée, que le fichier existe toujours et que le format est PNG/JPG/JPEG/BMP/GIF. |
 | Beaucoup de lignes « Non rendues » | Corrigez l'Excel : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
 | Je ne peux pas supprimer une ligne Excel | Ouvrez **« Préférences »** et cochez « Autoriser la suppression des lignes Excel dans le tableau ». |
+| Ma cote `1` s'affiche `0001`, comment changer ? | Ouvrez **« Préférences »** et réglez **« Nombre de chiffres »** (ou « Aucun format »). Si un fichier Excel est ouvert, c'est la largeur détectée dans l'Excel qui est prioritaire. |
+| Les listes Direction/Type/Service n'apparaissent pas | Vérifiez qu'elles sont remplies (une valeur par ligne) dans **« Préférences »** → **Listes prédéfinies**, puis rouvrez **« Saisie manuelle »**. |
 | Comment supprimer plusieurs lignes d'un coup ? | Cliquez sur la première ligne puis **Maj+flèches** (ou **Maj+clic**, **Ctrl+clic**, **Ctrl+A**), puis **« Supprimer les N lignes »** ou la touche **Suppr**. Cette sélection est indépendante de la colonne **Inclure**. |
 | Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
