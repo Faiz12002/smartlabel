@@ -110,7 +110,8 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
    « Lignes », avec **« Manuel »** dans la colonne **Source**. Elles peuvent
    cohabiter avec les lignes d'un Excel déjà ouvert ; chacune garde son origine.
    Vous pouvez ensuite faire **« Aperçu avant impression »** puis générer les
-   PDF normalement (§7 à §9).
+   PDF normalement (§7 à §9). Une ligne manuelle peut ensuite être supprimée
+   directement dans le tableau « Lignes » (bouton **« Supprimer la ligne »**).
 
 ### Enregistrer la saisie pour plus tard
 
@@ -141,6 +142,10 @@ En haut du tableau :
 
 - **Filtrer** : tapez un mot (cote, direction, type…) pour retrouver des lignes.
 - **Tout sélectionner** / **Tout désélectionner** : coche ou décoche toutes les lignes.
+- **Supprimer la ligne** : supprime la ligne **Manuel** sélectionnée (également avec
+  la touche **Suppr** ou un clic droit sur la ligne). Le fichier Excel n'est jamais
+  modifié. Les lignes **Excel** ne peuvent pas être supprimées depuis ce tableau :
+  il faut les supprimer dans le fichier Excel puis le recharger.
 - Les compteurs **Boite**, **Chrono**, **Non rendues**, **Sélection** se mettent à jour
   automatiquement.
 
@@ -158,7 +163,9 @@ fenêtre **« Saisie manuelle »** (ligne **Manuel**), ou laisser ces lignes de 
 
 > Les lignes **Excel** ne se modifient pas dans l'application : leur contenu est
 > celui du fichier. Pour les changer, modifiez l'Excel puis rouvrez-le. Les lignes
-> **Manuel**, elles, se modifient dans **« Saisie manuelle »** et restent en place.
+> **Manuel**, elles, se modifient dans **« Saisie manuelle »** et peuvent aussi se
+> supprimer directement ici avec **« Supprimer la ligne »** (ou **Suppr**). Toutes
+> les lignes manuelles peuvent ainsi être retirées, une par une.
 
 ---
 

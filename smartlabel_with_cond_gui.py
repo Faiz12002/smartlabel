@@ -83,10 +83,12 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
+    QKeySequence,
     QPalette,
     QPainter,
     QPen,
     QPixmap,
+    QShortcut,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -102,6 +104,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QProgressDialog,
     QPushButton,
@@ -2137,6 +2140,13 @@ class MainWindow(QMainWindow):
         self.btn_none.clicked.connect(lambda: self._cocher_tout(False))
         top.addWidget(self.btn_none)
 
+        self.btn_supprimer_ligne = QPushButton("Supprimer la ligne")
+        self.btn_supprimer_ligne.setProperty("role", "ghost")
+        self.btn_supprimer_ligne.setEnabled(False)
+        self.btn_supprimer_ligne.clicked.connect(
+            self._supprimer_ligne_manuelle)
+        top.addWidget(self.btn_supprimer_ligne)
+
         lay.addLayout(top)
 
         stats = QHBoxLayout()
@@ -2177,6 +2187,15 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         self.table.setMinimumHeight(260)
         self.table.itemChanged.connect(self._on_item_changed)
+        self.table.itemSelectionChanged.connect(
+            self._maj_bouton_suppression)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._menu_lignes)
+        self._raccourci_suppr = QShortcut(
+            QKeySequence(Qt.Key_Delete), self.table)
+        self._raccourci_suppr.setContext(Qt.WidgetShortcut)
+        self._raccourci_suppr.activated.connect(
+            self._supprimer_ligne_manuelle)
         lay.addWidget(self.table, 1)
 
         return card
@@ -2363,6 +2382,15 @@ class MainWindow(QMainWindow):
         self._nums_manuelles = {ligne.num for ligne in manuelles}
 
     def _rafraichir_table(self):
+        if not self.chemin_excel and not self._manuel_lignes:
+            self.feuille = ""
+            self.entete = []
+            self.cols = {}
+            self.mode_manuel = True
+            self.file_label.setText("Aucun fichier")
+            self.sheet_combo.blockSignals(True)
+            self.sheet_combo.clear()
+            self.sheet_combo.blockSignals(False)
         if self.chemin_excel:
             self.cols_btn.setEnabled(True)
             self.cols_btn.setVisible(True)
@@ -2381,6 +2409,7 @@ class MainWindow(QMainWindow):
             self.status_label.setText("Chargé : " + " + ".join(parties) + ".")
         else:
             self.status_label.setText("Aucune ligne chargée.")
+        self._maj_bouton_suppression()
 
     def _maj_pills(self):
         for champ, label, requis in CHAMPS:
@@ -2415,6 +2444,7 @@ class MainWindow(QMainWindow):
         if self.lignes:
             self._remplir_table()
             self.recalculer()
+        self._maj_bouton_suppression()
         for champ, label, _r in CHAMPS:
             pill = self.col_pills[champ]
             pill.setText(label)
@@ -2479,6 +2509,74 @@ class MainWindow(QMainWindow):
     def _on_item_changed(self, item):
         if item is not None and item.column() == 0:
             self._timer_recalc.start()
+
+    # ---------- suppression des lignes manuelles ----------
+    def _ligne_courante_manuelle(self):
+        r = self.table.currentRow()
+        if 0 <= r < len(self.lignes):
+            return r, getattr(self.lignes[r], "source", "excel") == "manuel"
+        return -1, False
+
+    def _maj_bouton_suppression(self):
+        if not hasattr(self, "btn_supprimer_ligne"):
+            return
+        r, manuel = self._ligne_courante_manuelle()
+        self.btn_supprimer_ligne.setEnabled(manuel)
+        if manuel:
+            numero = self.lignes[r].num - self._base_num_manuel
+            self.btn_supprimer_ligne.setToolTip(
+                f"Supprimer la ligne manuelle M{numero} (l'Excel est "
+                "conservé)")
+        else:
+            self.btn_supprimer_ligne.setToolTip(
+                "Sélectionnez une ligne « Manuel ». Les lignes Excel ne se "
+                "suppriment que dans le fichier Excel.")
+
+    def _supprimer_ligne_manuelle(self):
+        r, manuel = self._ligne_courante_manuelle()
+        if r < 0:
+            return
+        ligne = self.lignes[r]
+        if not manuel:
+            QMessageBox.information(
+                self, "Suppression impossible",
+                "Cette ligne vient du fichier Excel : elle ne peut pas être "
+                "supprimée ici.\n\nSupprimez-la dans le fichier Excel puis "
+                "rechargez-le. Seules les lignes « Manuel » peuvent être "
+                "supprimées depuis ce tableau.")
+            return
+        numero = ligne.num - self._base_num_manuel
+        reponse = QMessageBox.question(
+            self, "Supprimer la ligne manuelle",
+            f"Supprimer la ligne M{numero} (cote « {ligne.cote} ») ?\n\n"
+            "Le fichier Excel n'est pas modifié.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if reponse != QMessageBox.Yes:
+            return
+        index = numero - 1
+        if not (0 <= index < len(self._manuel_lignes)):
+            return
+        del self._manuel_lignes[index]
+        self._reconstruire_lignes()
+        self._rafraichir_table()
+        self.status_label.setText(f"Ligne manuelle M{numero} supprimée.")
+
+    def _menu_lignes(self, pos):
+        r = self.table.rowAt(pos.y())
+        if r < 0 or r >= len(self.lignes):
+            return
+        self.table.selectRow(r)
+        manuel = getattr(self.lignes[r], "source", "excel") == "manuel"
+        menu = QMenu(self)
+        action = menu.addAction("Supprimer la ligne manuelle")
+        action.setEnabled(manuel)
+        action.triggered.connect(self._supprimer_ligne_manuelle)
+        if not manuel:
+            menu.addSeparator()
+            info = menu.addAction(
+                "Ligne Excel : à supprimer dans le fichier Excel")
+            info.setEnabled(False)
+        menu.exec(self.table.viewport().mapToGlobal(pos))
 
     def _cocher_tout(self, etat):
         if self._selection_massive_active or self._selection_worker is not None:
