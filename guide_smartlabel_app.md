@@ -97,7 +97,7 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
    - **Direction**
    - **Type documentaire**
    - **Service**
-   - **Conditionnement** : « Boite et Chrono » (les deux), « Boite » ou « Chrono »
+   - **Conditionnement** : choisissez **Boite** ou **Chrono**
 3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée).
    La ligne apparaît dans le tableau du bas. Répétez pour chaque étiquette.
 4. Pour **modifier** une ligne : sélectionnez-la dans le tableau puis cliquez sur
@@ -142,10 +142,10 @@ En haut du tableau :
 
 - **Filtrer** : tapez un mot (cote, direction, type…) pour retrouver des lignes.
 - **Tout sélectionner** / **Tout désélectionner** : coche ou décoche toutes les lignes.
-- **Supprimer la ligne** : supprime la ligne **Manuel** sélectionnée (également avec
-  la touche **Suppr** ou un clic droit sur la ligne). Le fichier Excel n'est jamais
-  modifié. Les lignes **Excel** ne peuvent pas être supprimées depuis ce tableau :
-  il faut les supprimer dans le fichier Excel puis le recharger.
+- **Supprimer la ligne** : supprime la ligne sélectionnée (également avec la touche
+  **Suppr** ou un clic droit sur la ligne). Les lignes **Manuel** sont toujours
+  supprimables et ne touchent jamais le fichier Excel. Les lignes **Excel** ne sont
+  supprimables que si l'option est activée dans **« Préférences »** (§5 bis).
 - Les compteurs **Boite**, **Chrono**, **Non rendues**, **Sélection** se mettent à jour
   automatiquement.
 
@@ -161,11 +161,28 @@ Deux solutions : corriger les données dans Excel (ligne **Excel**), ou dans la
 fenêtre **« Saisie manuelle »** (ligne **Manuel**), ou laisser ces lignes de côté
 (elles ne seront simplement pas imprimées).
 
-> Les lignes **Excel** ne se modifient pas dans l'application : leur contenu est
-> celui du fichier. Pour les changer, modifiez l'Excel puis rouvrez-le. Les lignes
-> **Manuel**, elles, se modifient dans **« Saisie manuelle »** et peuvent aussi se
-> supprimer directement ici avec **« Supprimer la ligne »** (ou **Suppr**). Toutes
-> les lignes manuelles peuvent ainsi être retirées, une par une.
+> Les lignes **Excel** ne se modifient pas directement dans le tableau : leur
+> contenu est celui du fichier. Pour les corriger, utilisez la fenêtre proposée
+> lors de la génération des PDF (§9), ou modifiez l'Excel puis rouvrez-le. Les
+> lignes **Manuel** se modifient dans **« Saisie manuelle »** et peuvent aussi se
+> supprimer directement ici avec **« Supprimer la ligne »** (ou **Suppr**).
+
+---
+
+## 5 bis. Préférences : modifier ou non le fichier Excel
+
+Le bouton **« Préférences »** (en haut de la fenêtre) permet de choisir ce qui est
+écrit dans votre fichier Excel. Les réglages sont mémorisés pour les prochaines
+ouvertures.
+
+| Option | Effet |
+|---|---|
+| **Enregistrer les corrections dans le fichier Excel** (activé par défaut) | La fenêtre « Corriger les données non conformes » enregistre les corrections dans le fichier Excel. Décochée : les corrections ne servent qu'à l'aperçu et aux PDF de cette session, le fichier Excel reste intact. |
+| **Autoriser la suppression des lignes Excel dans le tableau** (désactivé par défaut) | Autorise le bouton **« Supprimer la ligne »** (et la touche **Suppr**) sur une ligne dont la Source est **Excel**. |
+| **Écrire les suppressions dans le fichier Excel** (activé par défaut) | Coché : la ligne est réellement retirée du fichier Excel. Décoché : elle est seulement masquée pour cette session et réapparaît au prochain chargement du classeur. |
+
+> Les lignes **Manuel** peuvent toujours être supprimées depuis le tableau, quel
+> que soit le réglage, et ne sont jamais écrites dans le fichier Excel.
 
 ---
 
@@ -250,7 +267,10 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
    - **« Enregistrer et continuer »** : enregistre et génère quand même ;
    - **« Annuler »** : arrête tout, aucun PDF n'est créé.
 
-   > Attention : les corrections sont écrites **directement dans votre fichier Excel**.
+   > Par défaut, les corrections sont écrites **directement dans votre fichier
+   > Excel**. Pour les appliquer seulement à la session (sans modifier le fichier),
+   > décochez **« Enregistrer les corrections dans le fichier Excel »** dans
+   > **« Préférences »** (§5 bis) : les boutons deviennent « Appliquer et … ».
    > En cas de doute, travaillez sur une **copie** de votre Excel.
    >
    > La fenêtre de correction ne concerne que les lignes **Excel** ; une ligne
@@ -282,6 +302,8 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Le PDF est vide / aucune étiquette | Vérifiez que des lignes sont cochées dans **Inclure** et que **Sélection** est supérieur à 0. |
 | Une image ne s'affiche pas | Vérifiez que la case est cochée, que le fichier existe toujours et que le format est PNG/JPG/JPEG/BMP/GIF. |
 | Beaucoup de lignes « Non rendues » | Corrigez l'Excel : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
+| Je ne peux pas supprimer une ligne Excel | Ouvrez **« Préférences »** et cochez « Autoriser la suppression des lignes Excel dans le tableau ». |
+| Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
 | Je veux réutiliser une saisie manuelle plus tard | Dans la fenêtre « Saisie manuelle », cliquez sur « Enregistrer en Excel… », puis rouvrez ce fichier avec « Ouvrir un classeur ». |
 | Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » si vous utilisez une planche neuve. |

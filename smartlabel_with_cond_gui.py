@@ -1300,7 +1300,8 @@ class EtiquetteWidget(QWidget):
 
 
 class CorrectionNonRendusDialog(QDialog):
-    def __init__(self, parent, non_rendus, lignes, colonnes):
+    def __init__(self, parent, non_rendus, lignes, colonnes,
+                 ecrire_excel=True):
         super().__init__(parent)
         self.setWindowTitle("Corriger les données non conformes")
         self.resize(900, 520)
@@ -1314,11 +1315,16 @@ class CorrectionNonRendusDialog(QDialog):
         numeros = list(raisons)
 
         layout = QVBoxLayout(self)
+        if ecrire_excel:
+            cible = ("Les changements seront enregistrés dans le classeur "
+                     "Excel sélectionné.")
+        else:
+            cible = ("Les changements s'appliquent à cette session "
+                     "(aperçu et PDF) sans modifier le fichier Excel.")
         intro = QLabel(
             f"{len(numeros)} ligne(s) ne satisfont pas les critères. "
             "Double-cliquez sur une cellule modifiable pour corriger les "
-            "données. Les changements seront enregistrés dans le classeur "
-            "Excel sélectionné. Les lignes qui restent non conformes ne "
+            f"données. {cible} Les lignes qui restent non conformes ne "
             "seront pas imprimées.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -1371,11 +1377,15 @@ class CorrectionNonRendusDialog(QDialog):
         annuler.setProperty("role", "ghost")
         annuler.clicked.connect(self.reject)
         boutons.addWidget(annuler)
-        verifier = QPushButton("Enregistrer et vérifier")
+        verifier = QPushButton(
+            "Enregistrer et vérifier" if ecrire_excel
+            else "Appliquer et vérifier")
         verifier.setProperty("role", "ghost")
         verifier.clicked.connect(self.accept)
         boutons.addWidget(verifier)
-        continuer = QPushButton("Enregistrer et continuer")
+        continuer = QPushButton(
+            "Enregistrer et continuer" if ecrire_excel
+            else "Appliquer et continuer")
         continuer.setProperty("role", "primary")
         continuer.clicked.connect(self._continuer)
         boutons.addWidget(continuer)
@@ -1536,7 +1546,7 @@ class PreviewDialog(QDialog):
 # ========= SAISIE MANUELLE (SANS EXCEL) =========
 ENTETE_MANUELLE = ["cote", "direction", "typedocumentaire", "service",
                    "conditionnement"]
-COND_MANUELLE = ["Boite et Chrono", "Boite", "Chrono"]
+COND_MANUELLE = ["Boite", "Chrono"]
 
 
 def ecrire_lignes_manuelles(chemin, lignes):
@@ -1714,7 +1724,7 @@ class SaisieManuelleDialog(QDialog):
         self.champ_type.setText(ligne.get("type_doc", ""))
         self.champ_service.setText(ligne.get("service", ""))
         cond = ligne.get("cond", "")
-        index = {"": 0, "Boite": 1, "Chrono": 2}.get(cond, 0)
+        index = COND_MANUELLE.index(cond) if cond in COND_MANUELLE else 0
         self.combo_cond.setCurrentIndex(index)
         self._index_edition = r
         self.champ_cote.setFocus()
@@ -1738,8 +1748,7 @@ class SaisieManuelleDialog(QDialog):
                                 "Renseignez au moins la cote.")
             self.champ_cote.setFocus()
             return
-        cond = ("" if self.combo_cond.currentIndex() == 0
-                else self.combo_cond.currentText())
+        cond = self.combo_cond.currentText()
         valeurs = {
             "cote": cote,
             "direction": self.champ_direction.text().strip(),
@@ -1799,6 +1808,77 @@ class SaisieManuelleDialog(QDialog):
         self.accept()
 
 
+class PreferencesDialog(QDialog):
+    """Choix de l'impact des actions sur le fichier Excel."""
+
+    def __init__(self, parent=None, corrections=True, suppression=False,
+                 suppression_ecrire=True):
+        super().__init__(parent)
+        self.setWindowTitle("Préférences")
+        self.resize(560, 300)
+
+        layout = QVBoxLayout(self)
+        titre = QLabel("Fichier Excel")
+        titre.setProperty("role", "pagetitle")
+        layout.addWidget(titre)
+        hint = QLabel(
+            "Choisissez si les actions faites dans l'application modifient "
+            "votre fichier Excel ou seulement l'affichage de la session.")
+        hint.setWordWrap(True)
+        hint.setProperty("role", "hint")
+        layout.addWidget(hint)
+
+        self.chk_corrections = QCheckBox(
+            "Enregistrer les corrections dans le fichier Excel")
+        self.chk_corrections.setChecked(bool(corrections))
+        self.chk_corrections.setToolTip(
+            "Décoché : les corrections servent à l'aperçu et aux PDF de cette "
+            "session, sans toucher au fichier Excel.")
+        layout.addWidget(self.chk_corrections)
+
+        self.chk_suppression = QCheckBox(
+            "Autoriser la suppression des lignes Excel dans le tableau")
+        self.chk_suppression.setChecked(bool(suppression))
+        self.chk_suppression.setToolTip(
+            "Décoché : les lignes Excel ne peuvent pas être supprimées depuis "
+            "le tableau des lignes.")
+        layout.addWidget(self.chk_suppression)
+
+        self.chk_suppression_ecrire = QCheckBox(
+            "Écrire les suppressions dans le fichier Excel")
+        self.chk_suppression_ecrire.setChecked(bool(suppression_ecrire))
+        self.chk_suppression_ecrire.setToolTip(
+            "Décoché : la ligne est seulement masquée pour cette session ; "
+            "elle réapparaîtra au prochain chargement du classeur.")
+        layout.addWidget(self.chk_suppression_ecrire)
+        self.chk_suppression.toggled.connect(self._maj_etats)
+
+        layout.addStretch(1)
+        boutons = QHBoxLayout()
+        boutons.addStretch(1)
+        annuler = QPushButton("Annuler")
+        annuler.setProperty("role", "ghost")
+        annuler.clicked.connect(self.reject)
+        boutons.addWidget(annuler)
+        ok = QPushButton("Enregistrer")
+        ok.setProperty("role", "primary")
+        ok.clicked.connect(self.accept)
+        ok.setDefault(True)
+        boutons.addWidget(ok)
+        layout.addLayout(boutons)
+
+        self._maj_etats()
+
+    def _maj_etats(self):
+        self.chk_suppression_ecrire.setEnabled(
+            self.chk_suppression.isChecked())
+
+    def valeurs(self):
+        return (self.chk_corrections.isChecked(),
+                self.chk_suppression.isChecked(),
+                self.chk_suppression_ecrire.isChecked())
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1820,6 +1900,7 @@ class MainWindow(QMainWindow):
         self.resultat = Resultat()
         self.etats = charger_etats()
         self.sombre = False
+        self._charger_preferences()
 
         self._timer_recalc = QTimer(self)
         self._timer_recalc.setSingleShot(True)
@@ -1872,14 +1953,50 @@ class MainWindow(QMainWindow):
 
         self._maj_slots()
 
+    # ---------- préférences ----------
+    @staticmethod
+    def _settings():
+        return QSettings(
+            QSettings.IniFormat, QSettings.UserScope,
+            "SmartLabel", "SmartLabel")
+
+    def _charger_preferences(self):
+        settings = self._settings()
+        self.excel_corrections = settings.value(
+            "excel/corrections", True, type=bool)
+        self.excel_suppression = settings.value(
+            "excel/suppression", False, type=bool)
+        self.excel_suppression_ecrire = settings.value(
+            "excel/suppression_ecrire", True, type=bool)
+
+    def _sauver_preferences(self):
+        settings = self._settings()
+        settings.setValue("excel/corrections", self.excel_corrections)
+        settings.setValue("excel/suppression", self.excel_suppression)
+        settings.setValue(
+            "excel/suppression_ecrire", self.excel_suppression_ecrire)
+        settings.sync()
+
+    def ouvrir_preferences(self):
+        dlg = PreferencesDialog(
+            self, self.excel_corrections, self.excel_suppression,
+            self.excel_suppression_ecrire)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        (self.excel_corrections, self.excel_suppression,
+         self.excel_suppression_ecrire) = dlg.valeurs()
+        self._sauver_preferences()
+        self._maj_bouton_suppression()
+        self.status_label.setText("Préférences enregistrées.")
+
     # ---------- en-tête ----------
     def _build_header(self):
         header = QFrame()
         header.setProperty("role", "header")
         header.setAttribute(Qt.WA_StyledBackground, True)
         layout = QHBoxLayout(header)
-        layout.setContentsMargins(16, 8, 16, 8)
-        layout.setSpacing(12)
+        layout.setContentsMargins(14, 8, 14, 8)
+        layout.setSpacing(8)
 
         plate = QFrame()
         plate.setProperty("role", "logoplate")
@@ -1909,17 +2026,25 @@ class MainWindow(QMainWindow):
         file_chip.setProperty("role", "chip")
         file_chip.setAttribute(Qt.WA_StyledBackground, True)
         chip_layout = QHBoxLayout(file_chip)
-        chip_layout.setContentsMargins(10, 5, 12, 5)
-        chip_layout.setSpacing(8)
+        chip_layout.setContentsMargins(8, 5, 10, 5)
+        chip_layout.setSpacing(6)
         badge = QLabel("XLSX")
         badge.setProperty("role", "pdfbadge")
         chip_layout.addWidget(badge)
         self.file_label = QLabel("Aucun fichier")
         self.file_label.setProperty("role", "filechip")
-        self.file_label.setMinimumWidth(240)
+        self.file_label.setMinimumWidth(140)
         self.file_label.setTextFormat(Qt.PlainText)
         chip_layout.addWidget(self.file_label)
         layout.addWidget(file_chip)
+
+        self.prefs_btn = QPushButton("Préférences")
+        self.prefs_btn.setProperty("role", "ghost")
+        self.prefs_btn.setToolTip(
+            "Choisir si les corrections et suppressions modifient le "
+            "fichier Excel.")
+        self.prefs_btn.clicked.connect(self.ouvrir_preferences)
+        layout.addWidget(self.prefs_btn)
 
         self.manual_btn = QPushButton("Saisie manuelle")
         self.manual_btn.setProperty("role", "ghost")
@@ -2144,7 +2269,7 @@ class MainWindow(QMainWindow):
         self.btn_supprimer_ligne.setProperty("role", "ghost")
         self.btn_supprimer_ligne.setEnabled(False)
         self.btn_supprimer_ligne.clicked.connect(
-            self._supprimer_ligne_manuelle)
+            self._supprimer_ligne_selectionnee)
         top.addWidget(self.btn_supprimer_ligne)
 
         lay.addLayout(top)
@@ -2195,7 +2320,7 @@ class MainWindow(QMainWindow):
             QKeySequence(Qt.Key_Delete), self.table)
         self._raccourci_suppr.setContext(Qt.WidgetShortcut)
         self._raccourci_suppr.activated.connect(
-            self._supprimer_ligne_manuelle)
+            self._supprimer_ligne_selectionnee)
         lay.addWidget(self.table, 1)
 
         return card
@@ -2510,56 +2635,123 @@ class MainWindow(QMainWindow):
         if item is not None and item.column() == 0:
             self._timer_recalc.start()
 
-    # ---------- suppression des lignes manuelles ----------
+    # ---------- suppression des lignes ----------
     def _ligne_courante_manuelle(self):
         r = self.table.currentRow()
         if 0 <= r < len(self.lignes):
             return r, getattr(self.lignes[r], "source", "excel") == "manuel"
         return -1, False
 
+    def _ligne_supprimable(self, r):
+        if not (0 <= r < len(self.lignes)):
+            return False
+        if getattr(self.lignes[r], "source", "excel") == "manuel":
+            return True
+        return bool(self.excel_suppression)
+
     def _maj_bouton_suppression(self):
         if not hasattr(self, "btn_supprimer_ligne"):
             return
         r, manuel = self._ligne_courante_manuelle()
-        self.btn_supprimer_ligne.setEnabled(manuel)
-        if manuel:
+        self.btn_supprimer_ligne.setEnabled(self._ligne_supprimable(r))
+        if r < 0:
+            self.btn_supprimer_ligne.setToolTip(
+                "Sélectionnez une ligne à supprimer.")
+        elif manuel:
             numero = self.lignes[r].num - self._base_num_manuel
             self.btn_supprimer_ligne.setToolTip(
                 f"Supprimer la ligne manuelle M{numero} (l'Excel est "
                 "conservé)")
+        elif self.excel_suppression:
+            if self.excel_suppression_ecrire:
+                tip = "Supprimer cette ligne Excel du fichier Excel."
+            else:
+                tip = ("Masquer cette ligne Excel pour la session "
+                       "(fichier Excel conservé).")
+            self.btn_supprimer_ligne.setToolTip(tip)
         else:
             self.btn_supprimer_ligne.setToolTip(
-                "Sélectionnez une ligne « Manuel ». Les lignes Excel ne se "
-                "suppriment que dans le fichier Excel.")
+                "Les lignes Excel ne se suppriment pas ici. Activez "
+                "« Préférences » → suppression des lignes Excel.")
 
-    def _supprimer_ligne_manuelle(self):
+    def _supprimer_ligne_selectionnee(self):
         r, manuel = self._ligne_courante_manuelle()
         if r < 0:
             return
         ligne = self.lignes[r]
-        if not manuel:
+        if manuel:
+            numero = ligne.num - self._base_num_manuel
+            reponse = QMessageBox.question(
+                self, "Supprimer la ligne manuelle",
+                f"Supprimer la ligne M{numero} (cote « {ligne.cote} ») ?\n\n"
+                "Le fichier Excel n'est pas modifié.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if reponse != QMessageBox.Yes:
+                return
+            index = numero - 1
+            if not (0 <= index < len(self._manuel_lignes)):
+                return
+            del self._manuel_lignes[index]
+            self._reconstruire_lignes()
+            self._rafraichir_table()
+            self.status_label.setText(f"Ligne manuelle M{numero} supprimée.")
+            return
+
+        if not self.excel_suppression:
             QMessageBox.information(
                 self, "Suppression impossible",
-                "Cette ligne vient du fichier Excel : elle ne peut pas être "
-                "supprimée ici.\n\nSupprimez-la dans le fichier Excel puis "
-                "rechargez-le. Seules les lignes « Manuel » peuvent être "
-                "supprimées depuis ce tableau.")
+                "La suppression des lignes Excel est désactivée.\n\n"
+                "Activez-la dans « Préférences » (bouton en haut de la "
+                "fenêtre), ou supprimez la ligne dans le fichier Excel.")
             return
-        numero = ligne.num - self._base_num_manuel
+        if self.excel_suppression_ecrire:
+            effet = "La ligne sera supprimée du fichier Excel."
+        else:
+            effet = ("La ligne sera masquée pour cette session uniquement ; "
+                     "le fichier Excel n'est pas modifié.")
         reponse = QMessageBox.question(
-            self, "Supprimer la ligne manuelle",
-            f"Supprimer la ligne M{numero} (cote « {ligne.cote} ») ?\n\n"
-            "Le fichier Excel n'est pas modifié.",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            self, "Supprimer la ligne Excel",
+            f"Supprimer la ligne {ligne.num} (cote « {ligne.cote} ») ?\n\n"
+            f"{effet}", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if reponse != QMessageBox.Yes:
             return
-        index = numero - 1
-        if not (0 <= index < len(self._manuel_lignes)):
-            return
-        del self._manuel_lignes[index]
-        self._reconstruire_lignes()
-        self._rafraichir_table()
-        self.status_label.setText(f"Ligne manuelle M{numero} supprimée.")
+        numero = ligne.num
+        if self.excel_suppression_ecrire:
+            if not self._supprimer_ligne_du_classeur(numero):
+                return
+            self.status_label.setText(
+                f"Ligne Excel {numero} supprimée du fichier.")
+        else:
+            if not (1 <= numero <= len(self.brutes)):
+                return
+            del self.brutes[numero - 1]
+            self._reconstruire_lignes()
+            self._rafraichir_table()
+            self.status_label.setText(
+                "Ligne Excel masquée pour cette session.")
+
+    def _supprimer_ligne_du_classeur(self, numero):
+        classeur = None
+        try:
+            classeur = load_workbook(
+                self.chemin_excel,
+                keep_vba=self.chemin_excel.lower().endswith(".xlsm"))
+            if self.feuille not in classeur.sheetnames:
+                raise ValueError(
+                    f"La feuille '{self.feuille}' n'existe plus dans le "
+                    "classeur.")
+            classeur[self.feuille].delete_rows(numero, 1)
+            classeur.save(self.chemin_excel)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.critical(
+                self, "Suppression impossible",
+                f"La ligne n'a pas été supprimée : {exc}")
+            return False
+        finally:
+            if classeur is not None:
+                classeur.close()
+        self.charger_feuille(self.feuille)
+        return True
 
     def _menu_lignes(self, pos):
         r = self.table.rowAt(pos.y())
@@ -2568,13 +2760,15 @@ class MainWindow(QMainWindow):
         self.table.selectRow(r)
         manuel = getattr(self.lignes[r], "source", "excel") == "manuel"
         menu = QMenu(self)
-        action = menu.addAction("Supprimer la ligne manuelle")
-        action.setEnabled(manuel)
-        action.triggered.connect(self._supprimer_ligne_manuelle)
-        if not manuel:
+        action = menu.addAction(
+            "Supprimer la ligne manuelle" if manuel
+            else "Supprimer la ligne Excel")
+        action.setEnabled(self._ligne_supprimable(r))
+        action.triggered.connect(self._supprimer_ligne_selectionnee)
+        if not manuel and not self.excel_suppression:
             menu.addSeparator()
             info = menu.addAction(
-                "Ligne Excel : à supprimer dans le fichier Excel")
+                "Activez la suppression des lignes Excel dans Préférences")
             info.setEnabled(False)
         menu.exec(self.table.viewport().mapToGlobal(pos))
 
@@ -2871,33 +3065,35 @@ class MainWindow(QMainWindow):
         if not changements:
             return True
 
-        classeur = None
-        try:
-            classeur = load_workbook(
-                self.chemin_excel,
-                keep_vba=self.chemin_excel.lower().endswith(".xlsm"))
-            if self.feuille not in classeur.sheetnames:
-                raise ValueError(
-                    f"La feuille '{self.feuille}' n'existe plus dans le "
-                    "classeur.")
-            feuille = classeur[self.feuille]
-            for numero, valeurs in changements.items():
-                if numero < 1 or numero > len(self.brutes):
+        if self.excel_corrections:
+            classeur = None
+            try:
+                classeur = load_workbook(
+                    self.chemin_excel,
+                    keep_vba=self.chemin_excel.lower().endswith(".xlsm"))
+                if self.feuille not in classeur.sheetnames:
                     raise ValueError(
-                        f"La ligne Excel {numero} n'est plus disponible.")
-                for attribut, valeur in valeurs.items():
-                    colonne = self.cols[colonnes_excel[attribut]]
-                    feuille.cell(row=numero, column=colonne + 1).value = (
-                        valeur or None)
-            classeur.save(self.chemin_excel)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            QMessageBox.critical(
-                self, "Enregistrement impossible",
-                f"Les corrections n'ont pas été enregistrées : {exc}")
-            return False
-        finally:
-            if classeur is not None:
-                classeur.close()
+                        f"La feuille '{self.feuille}' n'existe plus dans le "
+                        "classeur.")
+                feuille = classeur[self.feuille]
+                for numero, valeurs in changements.items():
+                    if numero < 1 or numero > len(self.brutes):
+                        raise ValueError(
+                            f"La ligne Excel {numero} n'est plus disponible.")
+                    for attribut, valeur in valeurs.items():
+                        colonne = self.cols[colonnes_excel[attribut]]
+                        feuille.cell(
+                            row=numero,
+                            column=colonne + 1).value = (valeur or None)
+                classeur.save(self.chemin_excel)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                QMessageBox.critical(
+                    self, "Enregistrement impossible",
+                    f"Les corrections n'ont pas été enregistrées : {exc}")
+                return False
+            finally:
+                if classeur is not None:
+                    classeur.close()
 
         index_lignes = {ligne.num: index
                         for index, ligne in enumerate(self.lignes)}
@@ -2931,7 +3127,8 @@ class MainWindow(QMainWindow):
                 if not non_rendus_excel:
                     break
                 correction = CorrectionNonRendusDialog(
-                    self, non_rendus_excel, self.lignes, self.cols)
+                    self, non_rendus_excel, self.lignes, self.cols,
+                    self.excel_corrections)
                 if correction.exec() != QDialog.Accepted:
                     self.status_label.setText(
                         "Génération annulée ; aucune correction "
