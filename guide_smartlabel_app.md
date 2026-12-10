@@ -184,6 +184,21 @@ ouvertures.
 > Les lignes **Manuel** peuvent toujours être supprimées depuis le tableau, quel
 > que soit le réglage, et ne sont jamais écrites dans le fichier Excel.
 
+### Emplacements des planches
+
+Deux modes de démarrage, à choisir dans la même fenêtre **« Préférences »** :
+
+- **Remplissage automatique** (par défaut) : l'application reprend
+  automatiquement après les emplacements déjà imprimés, sans rien saisir.
+- **Remplissage manuel** : vous indiquez, pour **Boite** et pour **Chrono**,
+  combien d'emplacements sont déjà remplis sur la planche en cours. La
+  génération commence au **premier emplacement libre**, puis la chaîne continue
+  à partir de là lors des prochaines générations.
+
+Valeurs possibles : **0** = planche neuve ; **8** (Boite) ou **14** (Chrono) =
+planche pleine (la génération démarre alors sur la planche suivante). Le mode
+actif est affiché à côté de **« Emplacements mémorisés »** en bas de la fenêtre.
+
 ---
 
 ## 6. Ajouter des images et un libellé (facultatif)
@@ -245,8 +260,11 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 
 - **Boite : X / Y** et **Chrono : X / Y** indiquent combien d'emplacements sont déjà
   occupés sur la planche en cours.
-- À chaque génération, l'application **retient** où l'impression s'est arrêtée.
-  La fois suivante, elle continue sur la même planche.
+- **Mode automatique** : à chaque génération, l'application **retient** où
+  l'impression s'est arrêtée ; la fois suivante, elle continue sur la même planche.
+- **Mode manuel** : vous saisissez dans **« Préférences »** le nombre d'emplacements
+  déjà remplis ; l'application démarre au premier emplacement libre, puis continue
+  normalement à partir de là.
 - **« Réinitialiser »** remet le compteur à zéro : à utiliser quand vous prenez une
   **planche neuve et vierge**.
 

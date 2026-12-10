@@ -93,6 +93,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -108,7 +109,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressDialog,
     QPushButton,
+    QRadioButton,
     QScrollArea,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -1812,10 +1815,11 @@ class PreferencesDialog(QDialog):
     """Choix de l'impact des actions sur le fichier Excel."""
 
     def __init__(self, parent=None, corrections=True, suppression=False,
-                 suppression_ecrire=True):
+                 suppression_ecrire=True, slots_mode="auto", remplis=None):
         super().__init__(parent)
         self.setWindowTitle("Préférences")
-        self.resize(560, 300)
+        self.resize(620, 560)
+        remplis = dict(remplis or {})
 
         layout = QVBoxLayout(self)
         titre = QLabel("Fichier Excel")
@@ -1853,6 +1857,70 @@ class PreferencesDialog(QDialog):
         layout.addWidget(self.chk_suppression_ecrire)
         self.chk_suppression.toggled.connect(self._maj_etats)
 
+        separateur = QFrame()
+        separateur.setFrameShape(QFrame.HLine)
+        separateur.setProperty("role", "separator")
+        layout.addWidget(separateur)
+
+        titre_slots = QLabel("Emplacements des planches")
+        titre_slots.setProperty("role", "pagetitle")
+        layout.addWidget(titre_slots)
+        hint_slots = QLabel(
+            "Choisissez comment l'application choisit le premier emplacement "
+            "libre de la planche en cours.")
+        hint_slots.setWordWrap(True)
+        hint_slots.setProperty("role", "hint")
+        layout.addWidget(hint_slots)
+
+        self.radio_slots_auto = QRadioButton(
+            "Remplissage automatique (reprendre après les emplacements "
+            "déjà imprimés)")
+        self.radio_slots_manuel = QRadioButton(
+            "Remplissage manuel (j'indique les emplacements déjà remplis)")
+        self.radio_slots_auto.setToolTip(
+            "L'application poursuit automatiquement la chaîne après chaque "
+            "génération de PDF.")
+        self.radio_slots_manuel.setToolTip(
+            "Vous indiquez combien d'emplacements sont déjà remplis sur la "
+            "planche : la génération commence au premier emplacement libre "
+            "puis continue normalement.")
+        groupe = QButtonGroup(self)
+        groupe.addButton(self.radio_slots_auto)
+        groupe.addButton(self.radio_slots_manuel)
+        (self.radio_slots_manuel if slots_mode == "manuel"
+         else self.radio_slots_auto).setChecked(True)
+        layout.addWidget(self.radio_slots_auto)
+        layout.addWidget(self.radio_slots_manuel)
+
+        self.spin_slots = {}
+        grille = QGridLayout()
+        grille.setHorizontalSpacing(10)
+        grille.setVerticalSpacing(6)
+        for ligne, (cle, nom, config) in enumerate(DISPOSITIONS):
+            cap = capacite(config)
+            lab = QLabel(f"{nom} : déjà remplis")
+            lab.setProperty("role", "fieldlabel")
+            grille.addWidget(lab, ligne, 0)
+            spin = QSpinBox()
+            spin.setRange(0, cap)
+            spin.setSuffix(f" / {cap}")
+            spin.setValue(max(0, min(int(remplis.get(cle, 0)), cap)))
+            spin.setToolTip(
+                f"0 = planche neuve ; {cap} = planche pleine (la génération "
+                "démarre alors sur la planche suivante).")
+            grille.addWidget(spin, ligne, 1)
+            self.spin_slots[cle] = spin
+        layout.addLayout(grille)
+        self.hint_slots_manuel = QLabel(
+            "En mode manuel, l'application démarre au premier emplacement "
+            "libre indiqué, puis la chaîne continue à partir de là lors des "
+            "prochaines générations.")
+        self.hint_slots_manuel.setWordWrap(True)
+        self.hint_slots_manuel.setProperty("role", "hint")
+        layout.addWidget(self.hint_slots_manuel)
+        self.radio_slots_auto.toggled.connect(self._maj_etats_slots)
+        self.radio_slots_manuel.toggled.connect(self._maj_etats_slots)
+
         layout.addStretch(1)
         boutons = QHBoxLayout()
         boutons.addStretch(1)
@@ -1868,15 +1936,28 @@ class PreferencesDialog(QDialog):
         layout.addLayout(boutons)
 
         self._maj_etats()
+        self._maj_etats_slots()
 
     def _maj_etats(self):
         self.chk_suppression_ecrire.setEnabled(
             self.chk_suppression.isChecked())
 
+    def _maj_etats_slots(self):
+        manuel = self.radio_slots_manuel.isChecked()
+        for spin in self.spin_slots.values():
+            spin.setEnabled(manuel)
+        self.hint_slots_manuel.setEnabled(manuel)
+
     def valeurs(self):
         return (self.chk_corrections.isChecked(),
                 self.chk_suppression.isChecked(),
                 self.chk_suppression_ecrire.isChecked())
+
+    def mode_remplissage(self):
+        return "manuel" if self.radio_slots_manuel.isChecked() else "auto"
+
+    def emplacements_remplis(self):
+        return {cle: spin.value() for cle, spin in self.spin_slots.items()}
 
 
 class MainWindow(QMainWindow):
@@ -1900,6 +1981,7 @@ class MainWindow(QMainWindow):
         self.resultat = Resultat()
         self.etats = charger_etats()
         self.sombre = False
+        self.slots_mode = "auto"
         self._charger_preferences()
 
         self._timer_recalc = QTimer(self)
@@ -1968,6 +2050,8 @@ class MainWindow(QMainWindow):
             "excel/suppression", False, type=bool)
         self.excel_suppression_ecrire = settings.value(
             "excel/suppression_ecrire", True, type=bool)
+        mode = settings.value("slots/mode", "auto")
+        self.slots_mode = mode if mode in ("auto", "manuel") else "auto"
 
     def _sauver_preferences(self):
         settings = self._settings()
@@ -1975,18 +2059,41 @@ class MainWindow(QMainWindow):
         settings.setValue("excel/suppression", self.excel_suppression)
         settings.setValue(
             "excel/suppression_ecrire", self.excel_suppression_ecrire)
+        settings.setValue("slots/mode", self.slots_mode)
         settings.sync()
 
     def ouvrir_preferences(self):
+        remplis = {
+            cle: self.etats[cle]["start"] % capacite(config)
+            for cle, _nom, config in DISPOSITIONS
+        }
         dlg = PreferencesDialog(
             self, self.excel_corrections, self.excel_suppression,
-            self.excel_suppression_ecrire)
+            self.excel_suppression_ecrire, self.slots_mode, remplis)
         if dlg.exec() != QDialog.Accepted:
             return
+        self._appliquer_preferences(dlg)
+
+    def _appliquer_preferences(self, dlg):
         (self.excel_corrections, self.excel_suppression,
          self.excel_suppression_ecrire) = dlg.valeurs()
+        self.slots_mode = dlg.mode_remplissage()
+        if self.slots_mode == "manuel":
+            remplis = dlg.emplacements_remplis()
+            for cle, _nom, config in DISPOSITIONS:
+                cap = capacite(config)
+                base = (self.etats[cle]["start"] // cap) * cap
+                occ = max(0, min(int(remplis.get(cle, 0)), cap))
+                self.etats[cle]["start"] = base + occ
+            try:
+                sauver_etats(self.etats)
+            except OSError as exc:
+                QMessageBox.critical(
+                    self, "Paramètres non enregistrés",
+                    f"Les emplacements n'ont pas pu être enregistrés : {exc}")
         self._sauver_preferences()
         self._maj_bouton_suppression()
+        self._maj_slots()
         self.status_label.setText("Préférences enregistrées.")
 
     # ---------- en-tête ----------
@@ -2338,6 +2445,9 @@ class MainWindow(QMainWindow):
         lab = QLabel("Emplacements mémorisés")
         lab.setProperty("role", "pagetitle")
         titre.addWidget(lab)
+        self.slot_mode_label = QLabel()
+        self.slot_mode_label.setProperty("role", "hint")
+        titre.addWidget(self.slot_mode_label)
         titre.addStretch(1)
         lay.addLayout(titre)
 
@@ -2969,6 +3079,10 @@ class MainWindow(QMainWindow):
 
     # ---------- emplacements ----------
     def _maj_slots(self):
+        if hasattr(self, "slot_mode_label"):
+            self.slot_mode_label.setText(
+                "· Mode automatique" if self.slots_mode == "auto"
+                else "· Mode manuel")
         for cle, nom, config in DISPOSITIONS:
             cap = capacite(config)
             start = self.etats[cle]["start"]
