@@ -186,18 +186,18 @@ ouvertures.
 
 ### Emplacements des planches
 
-Deux modes de démarrage, à choisir dans la même fenêtre **« Préférences »** :
+Une seule case à cocher, dans la même fenêtre **« Préférences »** :
+**« Remplissage automatique des emplacements »**.
 
-- **Remplissage automatique** (par défaut) : l'application reprend
-  automatiquement après les emplacements déjà imprimés, sans rien saisir.
-- **Remplissage manuel** : vous indiquez, pour **Boite** et pour **Chrono**,
-  combien d'emplacements sont déjà remplis sur la planche en cours. La
-  génération commence au **premier emplacement libre**, puis la chaîne continue
-  à partir de là lors des prochaines générations.
+- **Cochée** (par défaut) : l'application reprend automatiquement après les
+  emplacements déjà imprimés, sans rien saisir.
+- **Décochée** : après le chargement du classeur, ouvrez **« Aperçu avant
+  impression »** et cliquez directement sur les emplacements **déjà remplis** de
+  la première planche (§7). Le PDF n'imprime que les emplacements libres ; la
+  chaîne continue ensuite normalement.
 
-Valeurs possibles : **0** = planche neuve ; **8** (Boite) ou **14** (Chrono) =
-planche pleine (la génération démarre alors sur la planche suivante). Le mode
-actif est affiché à côté de **« Emplacements mémorisés »** en bas de la fenêtre.
+Le mode actif est affiché à côté de **« Emplacements mémorisés »** en bas de la
+fenêtre.
 
 ---
 
@@ -238,6 +238,11 @@ Laissez vide si vous ne voulez aucun texte.
 3. Sur l'aperçu :
    - les emplacements **gris « déjà imprimé »** resteront **vides** dans le PDF ;
    - les emplacements **en pointillés** sont **libres** et recevront des étiquettes.
+   - **En mode manuel** (case « Remplissage automatique » décochée), cliquez sur
+     un emplacement de la première planche pour le marquer **« déjà rempli »**
+     ou, au contraire, le **libérer**. L'aperçu se recalcule aussitôt : les
+     étiquettes se décalent dans les emplacements libres. Le bouton
+     **« Tout décocher »** remet la planche à zéro.
 
 <img src="screenguide/14.png">
 <img src="screenguide/15.png">
@@ -262,9 +267,9 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
   occupés sur la planche en cours.
 - **Mode automatique** : à chaque génération, l'application **retient** où
   l'impression s'est arrêtée ; la fois suivante, elle continue sur la même planche.
-- **Mode manuel** : vous saisissez dans **« Préférences »** le nombre d'emplacements
-  déjà remplis ; l'application démarre au premier emplacement libre, puis continue
-  normalement à partir de là.
+- **Mode manuel** : dans l'aperçu, vous cliquez sur les emplacements déjà remplis
+  de la planche ; l'application démarre au premier emplacement libre, puis
+  continue normalement à partir de là.
 - **« Réinitialiser »** remet le compteur à zéro : à utiliser quand vous prenez une
   **planche neuve et vierge**.
 
@@ -324,7 +329,7 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
 | Je veux réutiliser une saisie manuelle plus tard | Dans la fenêtre « Saisie manuelle », cliquez sur « Enregistrer en Excel… », puis rouvrez ce fichier avec « Ouvrir un classeur ». |
-| Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » si vous utilisez une planche neuve. |
+| Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » (ou décochez-les dans l'aperçu en mode manuel) si vous utilisez une planche neuve. |
 
 ---
 

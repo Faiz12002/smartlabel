@@ -93,7 +93,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -109,9 +108,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressDialog,
     QPushButton,
-    QRadioButton,
     QScrollArea,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -436,6 +433,7 @@ DISPOSITIONS = [
     ("boite", "Boite", CONFIG_BOITE),
     ("chrono", "Chrono", CONFIG_CHRONO),
 ]
+CONFIGS = {cle: config for cle, _nom, config in DISPOSITIONS}
 
 
 # ========= PALETTE / QSS (inspiré de pruneapp_gui4) =========
@@ -703,23 +701,35 @@ def charger_etats() -> dict:
     if settings.status() != QSettings.NoError:
         raise OSError("Impossible d'accéder aux paramètres de SmartLabel.")
     etats = {}
-    for cle in ("boite", "chrono"):
+    for cle, _nom, config in DISPOSITIONS:
         valeur = settings.value(f"slots/{cle}/start", 0)
         try:
-            start = max(0, int(valeur))
+            valeur = max(0, int(valeur))
         except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"Position mémorisée invalide pour « {cle} ».") from exc
-        etats[cle] = {"start": start}
+        cap = capacite(config)
+        base = valeur - valeur % cap
+        occ_brut = settings.value(f"slots/{cle}/occupied", None)
+        if occ_brut is None:
+            occ = set(range(valeur % cap))
+        else:
+            occ = _normaliser_occupes(str(occ_brut).split(","), cap)
+        etats[cle] = {"start": base, "occupied": occ}
     return etats
 
 
 def sauver_etats(etats: dict) -> None:
     settings = QSettings(
         QSettings.IniFormat, QSettings.UserScope, "SmartLabel", "SmartLabel")
-    for cle in ("boite", "chrono"):
-        start = max(0, int(etats[cle]["start"]))
-        settings.setValue(f"slots/{cle}/start", start)
+    for cle, _nom, config in DISPOSITIONS:
+        cap = capacite(config)
+        base = max(0, int(etats[cle]["start"]))
+        base -= base % cap
+        occ = _normaliser_occupes(etats[cle].get("occupied"), cap)
+        settings.setValue(f"slots/{cle}/start", base)
+        settings.setValue(f"slots/{cle}/occupied",
+                          ",".join(str(x) for x in sorted(occ)))
     settings.sync()
     if settings.status() != QSettings.NoError:
         raise OSError("Impossible d'enregistrer les paramètres de SmartLabel.")
@@ -905,44 +915,78 @@ def capacite(config):
     return config["colonnes"] * config["lignes"]
 
 
-def planifier(etiquettes, start, config):
-    """Répartit les étiquettes sur les planches en démarrant à l'index global
-    `start` (emplacements déjà imprimés).
+def _normaliser_occupes(occupied, cap):
+    occ = set()
+    for brut in (occupied or ()):
+        try:
+            slot = int(brut)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= slot < cap:
+            occ.add(slot)
+    return occ
 
-    Retourne (pages, new_start) :
-    - pages : liste de listes d'états ("printed", "new", "empty") par emplacement
-      de la page ouverte puis des pages suivantes ;
-    - new_start : nouvel index global après ajout des étiquettes.
+
+def planifier(etiquettes, start, config, occupied=None):
+    """Répartit les étiquettes sur les planches.
+
+    `start` est l'index de début de la planche ouverte (multiple de la
+    capacité) et `occupied` l'ensemble des emplacements déjà remplis de cette
+    planche. Retourne (pages, new_start, new_occupied) :
+    - pages : états ("printed", "new", "empty") par emplacement ;
+    - new_start / new_occupied : état de la planche à reprendre ensuite.
     """
     cap = capacite(config)
+    base = max(0, int(start))
+    base -= base % cap
+    occ = _normaliser_occupes(occupied, cap)
     n = len(etiquettes)
     if n == 0:
-        return [], start
-    off = start % cap
-    nb_pages = math.ceil((off + n) / cap)
-    pages = []
-    for p in range(nb_pages):
-        cells = []
-        for slot in range(cap):
-            if p == 0 and slot < off:
-                cells.append(("printed", None))
-            else:
-                i = p * cap + slot - off
-                if 0 <= i < n:
-                    cells.append(("new", etiquettes[i]))
-                else:
-                    cells.append(("empty", None))
-        pages.append(cells)
-    return pages, start + n
+        return [], base, occ
+    if len(occ) >= cap:
+        base += cap
+        occ = set()
+    libres0 = [slot for slot in range(cap) if slot not in occ]
+    if n <= len(libres0):
+        pages = [[
+            ("printed", None) if slot in occ
+            else ("new", etiquettes[libres0.index(slot)])
+            if slot in libres0[:n] else ("empty", None)
+            for slot in range(cap)]]
+        new_occ = occ | set(libres0[:n])
+        return pages, base, new_occ
+    pages = [[
+        ("printed", None) if slot in occ
+        else ("new", etiquettes[libres0.index(slot)])
+        for slot in range(cap)]]
+    restant = n - len(libres0)
+    while restant > 0:
+        pris = min(cap, restant)
+        debut = n - restant
+        pages.append([
+            ("new", etiquettes[debut + slot]) if slot < pris
+            else ("empty", None) for slot in range(cap)])
+        restant -= pris
+    derniere = len(pages) - 1
+    occ_derniere = sum(1 for etat, _ in pages[derniere] if etat == "new")
+    if occ_derniere == cap:
+        return pages, base + len(pages) * cap, set()
+    return pages, base + derniere * cap, set(range(occ_derniere))
 
 
-def nb_pages_pdf(config, n, start):
+def nb_pages_pdf(config, n, start, occupied=None):
     """Nombre de pages d'étiquettes du PDF."""
     if not n:
         return 0
     cap = capacite(config)
-    off = start % cap
-    return math.ceil((off + n) / cap)
+    occ = _normaliser_occupes(occupied, cap)
+    if len(occ) >= cap:
+        start = int(start) + cap
+        occ = set()
+    libres0 = cap - len(occ)
+    if n <= libres0:
+        return 1
+    return 1 + math.ceil((n - libres0) / cap)
 
 
 def _supprimer(path):
@@ -953,16 +997,21 @@ def _supprimer(path):
 
 
 def generer_pdf_slots(etiquettes, config, chemin, start, options=None,
-                      progression=None, annule=None):
-    """Écrit le PDF des étiquettes en démarrant à l'index global `start` :
-    les pages déjà imprimées ne sont pas régénérées, les emplacements occupés
-    de la page ouverte restent vides, puis les étiquettes suivent.
+                      progression=None, annule=None, occupied=None):
+    """Écrit le PDF des étiquettes.
 
-    progression(n, label) : appelée après chaque page (n de 1 au total).
-    annule() : si elle retourne True, le PDF partiel est supprimé et la
-    fonction retourne False (sinon True).
+    La planche ouverte (`start`) laisse vides les emplacements déjà remplis ;
+    les étiquettes occupent les emplacements libres restants puis les
+    planches suivantes.
     """
     cap = capacite(config)
+    base = max(0, int(start))
+    base -= base % cap
+    occ = _normaliser_occupes(occupied, cap)
+    if len(occ) >= cap:
+        base += cap
+        occ = set()
+    libres0 = [slot for slot in range(cap) if slot not in occ]
     c = canvas.Canvas(chemin, pagesize=A4)
     c.setTitle("Étiquettes de cotation")
 
@@ -970,30 +1019,35 @@ def generer_pdf_slots(etiquettes, config, chemin, start, options=None,
                        + (config["colonnes"] - 1) * config["espace_x"])
     depart_x = (config["page_w"] - largeur_planche) / 2
 
-    off = start % cap
-    nb_pages = math.ceil((off + len(etiquettes)) / cap) if etiquettes else 0
-    total = nb_pages
+    total = nb_pages_pdf(config, len(etiquettes), base, occ)
 
     def arret():
         return bool(annule and annule())
 
-    for p in range(nb_pages):
+    def dessine(etiq, slot):
+        cote, direction, type_doc = etiq[:3]
+        colonne = slot % config["colonnes"]
+        ligne = slot // config["colonnes"]
+        x = depart_x + colonne * (config["etiq_w"] + config["espace_x"])
+        y = (config["page_h"] - config["marge_haut"] - config["etiq_h"]
+             - ligne * (config["etiq_h"] + config["espace_y"]))
+        dessiner_etiquette(c, x, y, cote, direction, type_doc, config,
+                           options)
+
+    for p in range(total):
         if p > 0:
             c.showPage()
-        for slot in range(cap):
-            if p == 0 and slot < off:
-                continue  # déjà imprimé : on laisse la cellule vide
-            i = p * cap + slot - off
-            if i >= len(etiquettes):
-                break
-            cote, direction, type_doc = etiquettes[i][:3]
-            colonne = slot % config["colonnes"]
-            ligne = slot // config["colonnes"]
-            x = depart_x + colonne * (config["etiq_w"] + config["espace_x"])
-            y = (config["page_h"] - config["marge_haut"] - config["etiq_h"]
-                 - ligne * (config["etiq_h"] + config["espace_y"]))
-            dessiner_etiquette(c, x, y, cote, direction, type_doc, config,
-                               options)
+        if p == 0:
+            for position, slot in enumerate(libres0):
+                if position >= len(etiquettes):
+                    break
+                dessine(etiquettes[position], slot)
+        else:
+            for slot in range(cap):
+                index = len(libres0) + (p - 1) * cap + slot
+                if index >= len(etiquettes):
+                    break
+                dessine(etiquettes[index], slot)
         if progression:
             progression(p + 1, f"page {p + 1}/{total}")
         if arret():
@@ -1015,16 +1069,23 @@ class GenererPdfThread(QThread):
     echec = Signal(str, list, dict)
 
     def __init__(self, taches, options, etats_depart, parent=None):
-        """taches : [{cle, suffixe, config, etiquettes, start,
-        new_start, chemin}] ; etats_depart : {cle: start}."""
+        """taches : [{cle, suffixe, config, etiquettes, start, occupied,
+        new_start, new_occupied, chemin}] ; etats_depart : {cle: {start,
+        occupied}}."""
         super().__init__(parent)
         self.taches = taches
         self.options = options
-        self.etats_depart = dict(etats_depart)
+        self.etats_depart = {
+            cle: {"start": int(etat["start"]),
+                  "occupied": set(etat.get("occupied") or ())}
+            for cle, etat in etats_depart.items()}
 
     def run(self):
         chemins = []
-        etats = dict(self.etats_depart)
+        etats = {
+            cle: {"start": int(etat["start"]),
+                  "occupied": set(etat.get("occupied") or ())}
+            for cle, etat in self.etats_depart.items()}
         courant = None
         try:
             base = 0
@@ -1034,7 +1095,7 @@ class GenererPdfThread(QThread):
                     return
                 os.makedirs(os.path.dirname(t["chemin"]), exist_ok=True)
                 nb = nb_pages_pdf(t["config"], len(t["etiquettes"]),
-                                  t["start"])
+                                  t["start"], t.get("occupied"))
                 total = nb
                 suffixe = t["suffixe"]
                 self.progression.emit(base, f"{suffixe} : préparation…")
@@ -1049,14 +1110,17 @@ class GenererPdfThread(QThread):
                 ok = generer_pdf_slots(
                     t["etiquettes"], t["config"], t["chemin"], t["start"],
                     self.options,
-                    progression=cb, annule=arret)
+                    progression=cb, annule=arret,
+                    occupied=t.get("occupied"))
                 if not ok:
                     self.annule.emit(chemins, etats)
                     return
                 courant = None
                 chemins.append(t["chemin"])
                 if t["cle"] is not None:
-                    etats[t["cle"]] = t["new_start"]
+                    etats[t["cle"]] = {
+                        "start": t["new_start"],
+                        "occupied": set(t.get("new_occupied") or ())}
                 base += total
             self.termine.emit(chemins, etats)
         except Exception as exc:  # noqa: BLE001
@@ -1302,6 +1366,33 @@ class EtiquetteWidget(QWidget):
         p.drawRect(self.rect().adjusted(1, 1, -2, -2))
 
 
+class _SlotClickMixin:
+    """Rend un widget cliquable pour cocher/décocher un emplacement."""
+
+    def _init_slot_click(self, on_click):
+        self._slot_click = on_click
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._slot_click:
+            self._slot_click()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class SlotClickFrame(_SlotClickMixin, QFrame):
+    def __init__(self, on_click=None, parent=None):
+        super().__init__(parent)
+        self._init_slot_click(on_click)
+
+
+class SlotClickEtiquette(_SlotClickMixin, EtiquetteWidget):
+    def __init__(self, *args, on_click=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._init_slot_click(on_click)
+
+
 class CorrectionNonRendusDialog(QDialog):
     def __init__(self, parent, non_rendus, lignes, colonnes,
                  ecrire_excel=True):
@@ -1419,33 +1510,60 @@ class CorrectionNonRendusDialog(QDialog):
 # ========= DIALOGUE : APERÇU DES PLANCHES =========
 class PreviewDialog(QDialog):
     """Aperçu des planches : étiquettes rendues comme dans le PDF ;
-    emplacements déjà imprimés grisés, emplacements libres en pointillés."""
+    emplacements déjà imprimés grisés, emplacements libres en pointillés.
 
-    def __init__(self, parent, plans, non_rendus, options=None):
-        """plans : {"boite": {"pages":..., "new_start":...}, "chrono": {...}}"""
+    En mode manuel, les emplacements de la première planche sont cliquables :
+    un clic marque/démarque un emplacement comme déjà rempli et l'aperçu est
+    recalculé immédiatement.
+    """
+
+    def __init__(self, parent, plans, non_rendus, options=None,
+                 manuel=False):
+        """plans : {"boite": {"pages", "start", "occupied", "etiquettes",
+        "config", ...}, "chrono": {...}}"""
         super().__init__(parent)
         self.setWindowTitle("Aperçu avant impression")
-        self.resize(900, 720)
-        self.plans = plans
+        self.resize(940, 740)
+        self.plans = {}
+        for cle, data in plans.items():
+            copie = dict(data)
+            copie["pages"] = [list(page) for page in data.get("pages", [])]
+            copie["occupied"] = set(data.get("occupied") or ())
+            copie["new_occupied"] = set(data.get("new_occupied") or ())
+            copie["start0"] = int(data.get("start", 0))
+            copie.setdefault("config", CONFIGS[cle])
+            self.plans[cle] = copie
         self.options = options or {}
+        self.manuel = bool(manuel)
+        self._occupied = {
+            cle: set(data.get("occupied") or ())
+            for cle, data in self.plans.items()}
+        self._onglets = {}
 
         layout = QVBoxLayout(self)
 
-        info = QLabel(
-            "Les emplacements grisés « déjà imprimé » resteront vides dans le "
-            "PDF : imprimez la page pour remplir les emplacements restants de "
-            "votre dernière feuille.")
+        if self.manuel:
+            texte = ("Mode manuel : cliquez sur les emplacements déjà remplis "
+                     "de la première planche. Ils resteront vides dans le PDF ; "
+                     "les étiquettes occupent les emplacements libres.")
+        else:
+            texte = ("Les emplacements grisés « déjà imprimé » resteront vides "
+                     "dans le PDF : imprimez la page pour remplir les "
+                     "emplacements restants de votre dernière feuille.")
+        info = QLabel(texte)
         info.setProperty("role", "hint")
         info.setWordWrap(True)
         layout.addWidget(info)
 
         self.tabs = QTabWidget()
         for cle, nom, _cfg in DISPOSITIONS:
-            data = plans.get(cle)
+            data = self.plans.get(cle)
             if not data:
                 continue
-            self.tabs.addTab(self._build_layout_tab(data, cle),
-                             f"{nom} ({len(data['pages'])} page(s))")
+            index = self.tabs.addTab(
+                self._build_layout_tab(data, cle),
+                f"{nom} ({len(data['pages'])} page(s))")
+            self._onglets[cle] = index
         if self.tabs.count() == 0:
             vide = QLabel("Aucune étiquette à prévisualiser pour la sélection "
                           "courante.")
@@ -1472,13 +1590,68 @@ class PreviewDialog(QDialog):
         boutons.addWidget(fermer)
         self.btn_generer = QPushButton("Générer les PDFs")
         self.btn_generer.setProperty("role", "primary")
-        self.btn_generer.setEnabled(bool(plans or non_rendus))
+        self.btn_generer.setEnabled(bool(self.plans or non_rendus))
         self.btn_generer.clicked.connect(self.accept)
         boutons.addWidget(self.btn_generer)
         layout.addLayout(boutons)
 
+    # ---------- sélection manuelle ----------
+    def _basculer(self, cle, slot):
+        data = self.plans.get(cle)
+        if not data:
+            return
+        cap = capacite(data["config"])
+        occ = set(self._occupied.get(cle) or ())
+        if slot in occ:
+            occ.discard(slot)
+        else:
+            occ.add(slot)
+        start = int(data.get("start", 0))
+        if len(occ) >= cap:
+            start += cap
+            occ = set()
+        self._recalculer(cle, start, occ)
+
+    def _reinitialiser(self, cle):
+        data = self.plans.get(cle)
+        if not data:
+            return
+        self._recalculer(cle, int(data.get("start0", data.get("start", 0))),
+                         set())
+
+    def _recalculer(self, cle, start, occ):
+        data = self.plans[cle]
+        pages, new_start, new_occ = planifier(
+            data["etiquettes"], start, data["config"], occ)
+        data["pages"] = pages
+        data["start"] = int(start)
+        data["occupied"] = set(occ)
+        data["new_start"] = new_start
+        data["new_occupied"] = set(new_occ)
+        self._occupied[cle] = set(occ)
+        self._rafraichir_onglet(cle)
+
+    def _rafraichir_onglet(self, cle):
+        data = self.plans.get(cle)
+        index = self._onglets.get(cle)
+        if not data or index is None:
+            return
+        nom = next(n for c, n, _cfg in DISPOSITIONS if c == cle)
+        titre = f"{nom} ({len(data['pages'])} page(s))"
+        widget = self._build_layout_tab(data, cle)
+        self.tabs.removeTab(index)
+        self.tabs.insertTab(index, widget, titre)
+        self.tabs.setCurrentIndex(index)
+
+    def etats_finaux(self):
+        return {
+            cle: {"start": int(data.get("start", 0)),
+                  "occupied": set(self._occupied.get(cle) or ())}
+            for cle, data in self.plans.items()}
+
+    # ---------- rendu ----------
     def _build_layout_tab(self, data, cle):
-        config = CONFIG_BOITE if cle == "boite" else CONFIG_CHRONO
+        config = data.get("config") or CONFIGS[cle]
         cols = config["colonnes"]
         cap = capacite(config)
         if cle == "boite":
@@ -1493,11 +1666,26 @@ class PreviewDialog(QDialog):
         vbox.setContentsMargins(12, 12, 12, 12)
         vbox.setSpacing(14)
 
+        if self.manuel:
+            barre = QHBoxLayout()
+            aide = QLabel(
+                "Cliquez sur un emplacement pour le marquer « déjà rempli » "
+                "ou le libérer.")
+            aide.setProperty("role", "hint")
+            aide.setWordWrap(True)
+            barre.addWidget(aide, 1)
+            reinit = QPushButton("Tout décocher")
+            reinit.setProperty("role", "ghost")
+            reinit.clicked.connect(
+                lambda _checked=False, c=cle: self._reinitialiser(c))
+            barre.addWidget(reinit)
+            vbox.addLayout(barre)
+
         for p, cells in enumerate(data["pages"]):
             n_new = sum(1 for s, _ in cells if s == "new")
             n_printed = sum(1 for s, _ in cells if s == "printed")
             n_empty = sum(1 for s, _ in cells if s == "empty")
-            planche = data.get("start", 0) // cap + p + 1
+            planche = int(data.get("start", 0)) // cap + p + 1
 
             bloc = QFrame()
             bloc.setProperty("role", "sheet")
@@ -1506,18 +1694,23 @@ class PreviewDialog(QDialog):
             bvl.setContentsMargins(14, 10, 14, 12)
             bvl.setSpacing(8)
 
+            modifiable = " · cliquez pour modifier" if self.manuel and p == 0 else ""
             titre = QLabel(
                 f"Planche {planche} (page {p + 1}/{len(data['pages'])} du PDF)"
                 f" : {n_new} nouvelle(s), {n_printed} déjà imprimée(s), "
-                f"{n_empty} libre(s)")
+                f"{n_empty} libre(s){modifiable}")
             titre.setProperty("role", "pagetitle")
             bvl.addWidget(titre)
 
             grid = QGridLayout()
             grid.setSpacing(2)
             for slot, (etat, etiq) in enumerate(cells):
+                on_click = None
+                if self.manuel and p == 0:
+                    on_click = (lambda s=slot, c=cle: self._basculer(c, s))
                 grid.addWidget(
-                    self._cellule(etat, etiq, config, cell_w, cell_h),
+                    self._cellule(etat, etiq, config, cell_w, cell_h,
+                                  on_click),
                     slot // cols, slot % cols)
             bvl.addLayout(grid)
             vbox.addWidget(bloc)
@@ -1526,17 +1719,31 @@ class PreviewDialog(QDialog):
         scroll.setWidget(contenu)
         return scroll
 
-    def _cellule(self, etat, etiq, config, w, h):
+    def _cellule(self, etat, etiq, config, w, h, on_click=None):
         if etat == "new":
+            if on_click is not None:
+                widget = SlotClickEtiquette(
+                    etiq, config, self.options, w, h, on_click=on_click)
+                widget.setToolTip(
+                    "Cliquer pour marquer cet emplacement comme déjà rempli "
+                    "(l'étiquette sera décalée).")
+                return widget
             return EtiquetteWidget(etiq, config, self.options, w, h)
-        frame = QFrame()
+        frame = (SlotClickFrame(on_click) if on_click is not None
+                 else QFrame())
         frame.setFixedSize(w, h)
         if etat == "printed":
             frame.setProperty("role", "slotprinted")
+            texte = "Déjà\nimprimé"
+            infobulle = "Cliquer pour libérer cet emplacement."
         else:
             frame.setProperty("role", "slotempty")
+            texte = "libre"
+            infobulle = "Cliquer pour marquer cet emplacement comme rempli."
+        if on_click is not None:
+            frame.setToolTip(infobulle)
         frame.setAttribute(Qt.WA_StyledBackground, True)
-        lab = QLabel("Déjà\nimprimé" if etat == "printed" else "libre")
+        lab = QLabel(texte)
         lab.setProperty("role", "slotmuted")
         lab.setAlignment(Qt.AlignCenter)
         v = QVBoxLayout(frame)
@@ -1818,8 +2025,7 @@ class PreferencesDialog(QDialog):
                  suppression_ecrire=True, slots_mode="auto", remplis=None):
         super().__init__(parent)
         self.setWindowTitle("Préférences")
-        self.resize(620, 560)
-        remplis = dict(remplis or {})
+        self.resize(620, 500)
 
         layout = QVBoxLayout(self)
         titre = QLabel("Fichier Excel")
@@ -1872,54 +2078,23 @@ class PreferencesDialog(QDialog):
         hint_slots.setProperty("role", "hint")
         layout.addWidget(hint_slots)
 
-        self.radio_slots_auto = QRadioButton(
-            "Remplissage automatique (reprendre après les emplacements "
-            "déjà imprimés)")
-        self.radio_slots_manuel = QRadioButton(
-            "Remplissage manuel (j'indique les emplacements déjà remplis)")
-        self.radio_slots_auto.setToolTip(
-            "L'application poursuit automatiquement la chaîne après chaque "
-            "génération de PDF.")
-        self.radio_slots_manuel.setToolTip(
-            "Vous indiquez combien d'emplacements sont déjà remplis sur la "
-            "planche : la génération commence au premier emplacement libre "
-            "puis continue normalement.")
-        groupe = QButtonGroup(self)
-        groupe.addButton(self.radio_slots_auto)
-        groupe.addButton(self.radio_slots_manuel)
-        (self.radio_slots_manuel if slots_mode == "manuel"
-         else self.radio_slots_auto).setChecked(True)
-        layout.addWidget(self.radio_slots_auto)
-        layout.addWidget(self.radio_slots_manuel)
-
-        self.spin_slots = {}
-        grille = QGridLayout()
-        grille.setHorizontalSpacing(10)
-        grille.setVerticalSpacing(6)
-        for ligne, (cle, nom, config) in enumerate(DISPOSITIONS):
-            cap = capacite(config)
-            lab = QLabel(f"{nom} : déjà remplis")
-            lab.setProperty("role", "fieldlabel")
-            grille.addWidget(lab, ligne, 0)
-            spin = QSpinBox()
-            spin.setRange(0, cap)
-            spin.setSuffix(f" / {cap}")
-            spin.setValue(max(0, min(int(remplis.get(cle, 0)), cap)))
-            spin.setToolTip(
-                f"0 = planche neuve ; {cap} = planche pleine (la génération "
-                "démarre alors sur la planche suivante).")
-            grille.addWidget(spin, ligne, 1)
-            self.spin_slots[cle] = spin
-        layout.addLayout(grille)
+        self.chk_slots_auto = QCheckBox(
+            "Remplissage automatique des emplacements")
+        self.chk_slots_auto.setChecked(slots_mode != "manuel")
+        self.chk_slots_auto.setToolTip(
+            "Coché : l'application reprend automatiquement après les "
+            "emplacements déjà imprimés. Décoché : vous cliquez dans "
+            "l'aperçu sur les emplacements déjà remplis de la planche.")
+        layout.addWidget(self.chk_slots_auto)
         self.hint_slots_manuel = QLabel(
-            "En mode manuel, l'application démarre au premier emplacement "
-            "libre indiqué, puis la chaîne continue à partir de là lors des "
-            "prochaines générations.")
+            "En mode manuel, après le chargement du classeur, cliquez dans "
+            "l'aperçu sur les emplacements déjà remplis de la planche : le "
+            "PDF n'imprime que les emplacements libres, puis la chaîne "
+            "continue normalement.")
         self.hint_slots_manuel.setWordWrap(True)
         self.hint_slots_manuel.setProperty("role", "hint")
         layout.addWidget(self.hint_slots_manuel)
-        self.radio_slots_auto.toggled.connect(self._maj_etats_slots)
-        self.radio_slots_manuel.toggled.connect(self._maj_etats_slots)
+        self.chk_slots_auto.toggled.connect(self._maj_etats_slots)
 
         layout.addStretch(1)
         boutons = QHBoxLayout()
@@ -1943,10 +2118,8 @@ class PreferencesDialog(QDialog):
             self.chk_suppression.isChecked())
 
     def _maj_etats_slots(self):
-        manuel = self.radio_slots_manuel.isChecked()
-        for spin in self.spin_slots.values():
-            spin.setEnabled(manuel)
-        self.hint_slots_manuel.setEnabled(manuel)
+        self.hint_slots_manuel.setVisible(
+            not self.chk_slots_auto.isChecked())
 
     def valeurs(self):
         return (self.chk_corrections.isChecked(),
@@ -1954,10 +2127,7 @@ class PreferencesDialog(QDialog):
                 self.chk_suppression_ecrire.isChecked())
 
     def mode_remplissage(self):
-        return "manuel" if self.radio_slots_manuel.isChecked() else "auto"
-
-    def emplacements_remplis(self):
-        return {cle: spin.value() for cle, spin in self.spin_slots.items()}
+        return "auto" if self.chk_slots_auto.isChecked() else "manuel"
 
 
 class MainWindow(QMainWindow):
@@ -2063,13 +2233,9 @@ class MainWindow(QMainWindow):
         settings.sync()
 
     def ouvrir_preferences(self):
-        remplis = {
-            cle: self.etats[cle]["start"] % capacite(config)
-            for cle, _nom, config in DISPOSITIONS
-        }
         dlg = PreferencesDialog(
             self, self.excel_corrections, self.excel_suppression,
-            self.excel_suppression_ecrire, self.slots_mode, remplis)
+            self.excel_suppression_ecrire, self.slots_mode)
         if dlg.exec() != QDialog.Accepted:
             return
         self._appliquer_preferences(dlg)
@@ -2078,19 +2244,6 @@ class MainWindow(QMainWindow):
         (self.excel_corrections, self.excel_suppression,
          self.excel_suppression_ecrire) = dlg.valeurs()
         self.slots_mode = dlg.mode_remplissage()
-        if self.slots_mode == "manuel":
-            remplis = dlg.emplacements_remplis()
-            for cle, _nom, config in DISPOSITIONS:
-                cap = capacite(config)
-                base = (self.etats[cle]["start"] // cap) * cap
-                occ = max(0, min(int(remplis.get(cle, 0)), cap))
-                self.etats[cle]["start"] = base + occ
-            try:
-                sauver_etats(self.etats)
-            except OSError as exc:
-                QMessageBox.critical(
-                    self, "Paramètres non enregistrés",
-                    f"Les emplacements n'ont pas pu être enregistrés : {exc}")
         self._sauver_preferences()
         self._maj_bouton_suppression()
         self._maj_slots()
@@ -3086,20 +3239,22 @@ class MainWindow(QMainWindow):
         for cle, nom, config in DISPOSITIONS:
             cap = capacite(config)
             start = self.etats[cle]["start"]
-            occ = start % cap
+            occ = len(self.etats[cle].get("occupied") or ())
             if occ:
-                txt = f"{occ}/{cap} occupés (page ouverte, page {start // cap + 1})"
+                txt = (f"{occ}/{cap} occupés (page ouverte, "
+                       f"page {start // cap + 1})")
             else:
                 txt = f"0/{cap} : planche neuve (page {start // cap + 1})"
             self.slot_labels[cle].setText(txt)
 
     def _reset_slots(self, cle):
-        ancien_start = self.etats[cle]["start"]
-        self.etats[cle]["start"] = 0
+        ancien = {"start": self.etats[cle]["start"],
+                  "occupied": set(self.etats[cle].get("occupied") or ())}
+        self.etats[cle] = {"start": 0, "occupied": set()}
         try:
             sauver_etats(self.etats)
         except OSError as exc:
-            self.etats[cle]["start"] = ancien_start
+            self.etats[cle] = ancien
             QMessageBox.critical(
                 self, "Paramètres non enregistrés",
                 f"Impossible de réinitialiser la position : {exc}")
@@ -3111,7 +3266,7 @@ class MainWindow(QMainWindow):
             "sur une planche neuve.")
 
     # ---------- aperçu / génération ----------
-    def _construire_plans_apercu(self):
+    def _construire_plans_apercu(self, occupations=None):
         plans = {}
         self._preview_data = {}
         for cle, nom, config in DISPOSITIONS:
@@ -3122,12 +3277,21 @@ class MainWindow(QMainWindow):
             if not subset:
                 continue
             start = self.etats[cle]["start"]
-            pages, new_start = planifier(subset, start, config)
-            plans[cle] = {"pages": pages, "new_start": new_start,
-                          "start": start}
+            occ = set(self.etats[cle].get("occupied") or ())
+            if occupations is not None and cle in occupations:
+                occ = set(occupations[cle])
+            pages, new_start, new_occ = planifier(
+                subset, start, config, occ)
+            plans[cle] = {
+                "pages": pages, "new_start": new_start,
+                "start": start, "occupied": set(occ),
+                "new_occupied": set(new_occ),
+                "etiquettes": subset, "config": config,
+                "suffixe": nom}
             self._preview_data[cle] = {
                 "etiquettes": subset, "start": start,
-                "new_start": new_start, "config": config,
+                "occupied": set(occ), "new_start": new_start,
+                "new_occupied": set(new_occ), "config": config,
                 "suffixe": nom}
         return plans
 
@@ -3144,8 +3308,24 @@ class MainWindow(QMainWindow):
                 "Aucune étiquette à rendre avec la sélection courante.")
             return
 
-        dlg = PreviewDialog(self, plans, resultat.non_rendus, self._options())
+        dlg = PreviewDialog(
+            self, plans, resultat.non_rendus, self._options(),
+            manuel=self.slots_mode == "manuel")
         if dlg.exec() == QDialog.Accepted:
+            if self.slots_mode == "manuel":
+                for cle, etat in dlg.etats_finaux().items():
+                    if cle in self.etats:
+                        self.etats[cle] = {
+                            "start": int(etat["start"]),
+                            "occupied": set(etat["occupied"])}
+                try:
+                    sauver_etats(self.etats)
+                except OSError as exc:
+                    QMessageBox.warning(
+                        self, "Emplacements non enregistrés",
+                        "La sélection sera utilisée pour cette génération, "
+                        f"mais n'a pas pu être mémorisée : {exc}")
+                self._maj_slots()
             self.generer_pdf()
 
     def _enregistrer_corrections(self, corrections):
@@ -3282,7 +3462,9 @@ class MainWindow(QMainWindow):
                 "config": data["config"],
                 "etiquettes": data["etiquettes"],
                 "start": data["start"],
+                "occupied": set(data.get("occupied") or ()),
                 "new_start": data["new_start"],
+                "new_occupied": set(data.get("new_occupied") or ()),
                 "nom_fichier": f"{nom_feuille}-{data['suffixe']}.pdf",
             })
         if not taches:
@@ -3303,7 +3485,8 @@ class MainWindow(QMainWindow):
             tache["chemin"] = os.path.join(dossier, tache.pop("nom_fichier"))
 
         total = sum(nb_pages_pdf(t["config"], len(t["etiquettes"]),
-                                 t["start"]) for t in taches)
+                                 t["start"], t.get("occupied"))
+                    for t in taches)
 
         self._gen_fini = False
         self._gen_annulation = False
@@ -3317,8 +3500,10 @@ class MainWindow(QMainWindow):
         prog.setValue(0)
         self._prog = prog
 
-        etats_depart = {cle: self.etats[cle]["start"]
-                        for cle, _nom, _cfg in DISPOSITIONS}
+        etats_depart = {
+            cle: {"start": self.etats[cle]["start"],
+                  "occupied": set(self.etats[cle].get("occupied") or ())}
+            for cle, _nom, _cfg in DISPOSITIONS}
         thread = GenererPdfThread(taches, self._options(), etats_depart, self)
         self._gen_thread = thread
 
@@ -3356,9 +3541,11 @@ class MainWindow(QMainWindow):
         self._gen_fini = True
         if self._prog is not None:
             self._prog.close()
-        for cle, start in etats.items():
+        for cle, etat in etats.items():
             if cle in self.etats:
-                self.etats[cle]["start"] = start
+                self.etats[cle] = {
+                    "start": int(etat["start"]),
+                    "occupied": set(etat.get("occupied") or ())}
         erreur_etats = None
         if chemins:
             try:
@@ -3384,8 +3571,9 @@ class MainWindow(QMainWindow):
             if cle in self._preview_data:
                 cap = capacite(config)
                 start = self.etats[cle]["start"]
+                occ = len(self.etats[cle].get("occupied") or ())
                 suites.append(
-                    f"{nom} : {start % cap}/{cap} emplacement(s) occupé(s) "
+                    f"{nom} : {occ}/{cap} emplacement(s) occupé(s) "
                     f"sur la page ouverte (page {start // cap + 1})")
         dossier = os.path.dirname(chemins[0]) if chemins else ""
         message = (
@@ -3406,9 +3594,11 @@ class MainWindow(QMainWindow):
         self._gen_fini = True
         if self._prog is not None:
             self._prog.close()
-        for cle, start in etats.items():
+        for cle, etat in etats.items():
             if cle in self.etats:
-                self.etats[cle]["start"] = start
+                self.etats[cle] = {
+                    "start": int(etat["start"]),
+                    "occupied": set(etat.get("occupied") or ())}
         if chemins:
             try:
                 sauver_etats(self.etats)
