@@ -1845,7 +1845,7 @@ class PreferencesDialog(QDialog):
         layout.addWidget(self.chk_suppression)
 
         self.chk_suppression_ecrire = QCheckBox(
-            "Écrire les suppressions dans le fichier Excel")
+            "Éffectuer les suppressions dans le fichier Excel")
         self.chk_suppression_ecrire.setChecked(bool(suppression_ecrire))
         self.chk_suppression_ecrire.setToolTip(
             "Décoché : la ligne est seulement masquée pour cette session ; "
