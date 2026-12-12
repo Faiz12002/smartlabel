@@ -286,6 +286,31 @@ réinsérer la même planche.
 
 4. Cliquez sur **« Fermer »** pour revenir, ou sur **« Générer les PDFs »** pour continuer.
 
+### Changer la position et la taille des éléments
+
+Les dimensions des étiquettes Boite et Chrono, le nombre de lignes/colonnes et
+la mise en page d'impression sont **fixes** : ils ne se règlent pas dans
+**« Préférences »**. En revanche, vous pouvez repositionner les éléments
+**à l'intérieur** d'une étiquette.
+
+1. Dans l'aperçu, cliquez sur **« Changer position et taille »**.
+2. Choisissez l'onglet **Boite** ou **Chrono**. Un exemple d'étiquette s'affiche
+   avec un cadre bleu autour de chaque élément : cote, direction, type
+   documentaire, libellé « Traité par », image du haut et image du bas.
+3. **Faites glisser** un cadre pour déplacer l'élément. Utilisez la **poignée en
+   bas à droite** du cadre pour modifier sa taille.
+4. Les cadres restent **à l'intérieur de l'étiquette** : il est impossible de
+   placer un élément hors de la zone imprimable. Le texte s'adapte
+   automatiquement à la taille du cadre (le type documentaire peut passer sur
+   plusieurs lignes).
+5. **« Réinitialiser cet onglet »** rétablit la disposition d'origine de
+   l'onglet affiché.
+6. **« Enregistrer »** applique la disposition à l'aperçu et aux prochains PDF.
+   **« Annuler »** ferme l'éditeur sans rien modifier.
+
+> La disposition est mémorisée séparément pour Boite et pour Chrono. Elle est
+> utilisée à l'identique dans l'aperçu et dans les PDF générés.
+
 ---
 
 ## 8. Emplacements mémorisés (planche entamée)

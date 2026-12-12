@@ -24,6 +24,7 @@ Dépendances : PySide6, openpyxl, reportlab
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -73,6 +74,7 @@ _restore_vscode_snap_environment()
 from PySide6.QtCore import (
     QEvent,
     QPointF,
+    QRect,
     QRectF,
     QSettings,
     QStringListModel,
@@ -99,6 +101,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -333,8 +336,262 @@ def hauteur_logo_bas(config, hauteur_mm):
     y_derniere = (zone_h / 2 - 30 * mm - config["decalage"]
                   - (5 * mm + taille_type) - 4 * (taille_type + 2)
                   - 0.3 * taille_type)
-    libre = y_derniere - 3 * mm + zone_h / 2 - 3 * mm
+    libre = y_derniere - 3 * mm + zone_h / 2 - config.get(
+        "marge_logo_bas", 3 * mm)
     return max(3 * mm, min(float(hauteur_mm) * mm, libre))
+
+
+def position_texte_traite_par(config, bas_h, image_bas):
+    """Baseline du libellé « Traité par ».
+
+    Avec un logo bas, le libellé est toujours placé au-dessus du bord
+    supérieur de l'image (espace + descente de police), donc jamais en
+    chevauchement, même si la marge du logo change.
+    """
+    marge_bas = config.get("marge_logo_bas", 3 * mm)
+    espace = max(float(config.get("espace_traite_par", 7 * mm)), 0)
+    if image_bas:
+        haut_logo = -config["zone_h"] / 2 + marge_bas + bas_h
+        return haut_logo + max(espace, 1.5 * mm) + 0.22 * 12
+    return -config["zone_h"] / 2 + 14 * mm + espace
+
+
+
+ELEMENTS_LAYOUT = (
+    ("numero", "Cote"),
+    ("direction", "Direction"),
+    ("type", "Type documentaire"),
+    ("traite_par", "Traité par"),
+    ("logo_haut", "Logo haut"),
+    ("logo_bas", "Logo bas"),
+)
+
+
+def _rect_local_vers_visuel(config, cx, cy, lw, lh):
+    """Rectangle local (centre cx/cy, tailles lw/lh) -> rect visuel normalisé.
+
+    Le rect visuel est orienté comme l'étiquette sur la feuille : x de gauche
+    à droite, y de haut en bas.
+    """
+    etiq_w = config["etiq_w"]
+    etiq_h = config["etiq_h"]
+    x = (cy - lh / 2 + etiq_w / 2) / etiq_w
+    y = (etiq_h / 2 - (cx + lw / 2)) / etiq_h
+    w = lh / etiq_w
+    h = lw / etiq_h
+    return _normaliser_rect_layout({"x": x, "y": y, "w": w, "h": h})
+
+
+def _normaliser_rect_layout(rect):
+    x = max(0.0, min(1.0, float(rect.get("x", 0.0))))
+    y = max(0.0, min(1.0, float(rect.get("y", 0.0))))
+    w = max(0.02, min(1.0, float(rect.get("w", 0.1))))
+    h = max(0.02, min(1.0, float(rect.get("h", 0.1))))
+    w = max(0.02, min(w, 1.0 - x))
+    h = max(0.02, min(h, 1.0 - y))
+    x = min(x, 1.0 - w)
+    y = min(y, 1.0 - h)
+    return {"x": x, "y": y, "w": w, "h": h}
+
+
+def _bbox_texte(texte, taille, baseline, police="Helvetica-Bold"):
+    largeur = stringWidth(str(texte), police, taille)
+    hauteur = 0.94 * taille
+    centre_y = baseline + 0.25 * taille
+    return (0.0, centre_y, largeur, hauteur)
+
+
+def _union_bbox(boxes):
+    gauche = min(cx - lw / 2 for cx, _cy, lw, _lh in boxes)
+    droite = max(cx + lw / 2 for cx, _cy, lw, _lh in boxes)
+    bas = min(cy - lh / 2 for _cx, cy, _lw, lh in boxes)
+    haut = max(cy + lh / 2 for _cx, cy, _lw, lh in boxes)
+    return ((gauche + droite) / 2, (bas + haut) / 2,
+            droite - gauche, haut - bas)
+
+
+def _taille_image(chemin, largeur, hauteur):
+    try:
+        if chemin and os.path.isfile(chemin):
+            iw, ih = ImageReader(chemin).getSize()
+            if iw and ih:
+                facteur = min(largeur / iw, hauteur / ih)
+                return iw * facteur, ih * facteur
+    except (OSError, ValueError, TypeError):
+        pass
+    return largeur, hauteur
+
+
+def rects_par_defaut(config, numero, direction, type_document, options=None):
+    """Rects visuels normalisés reproduisant la mise en page automatique."""
+    opts = {
+        "logo_haut": False, "logo_bas": False,
+        "logo_haut_chemin": "", "logo_haut_h": 18.0,
+        "logo_bas_chemin": "", "logo_bas_h": 18.0,
+        "texte_traite_par": "",
+    }
+    if options:
+        opts.update(options)
+    cfg = dict(config)
+    cfg["zone_w"] = config["etiq_h"]
+    cfg["zone_h"] = config["etiq_w"]
+
+    chemin_haut = opts.get("logo_haut_chemin") or ""
+    image_haut = bool(opts["logo_haut"] and os.path.isfile(chemin_haut))
+    haut_h = (hauteur_logo_haut(opts.get("logo_haut_h", 14.0))
+              if image_haut else 0)
+    chemin_bas = opts.get("logo_bas_chemin") or ""
+    bas_h = hauteur_logo_bas(cfg, opts.get("logo_bas_h", 14.0))
+    image_bas = bool(opts["logo_bas"] and os.path.isfile(chemin_bas))
+    texte_tp = str(opts.get("texte_traite_par") or "").strip()
+
+    limite_basse = -cfg["zone_h"] / 2 + 2 * mm
+    haut_logo = None
+    if image_bas:
+        haut_logo = (-cfg["zone_h"] / 2
+                     + cfg.get("marge_logo_bas", 3 * mm) + bas_h)
+        limite_basse = max(limite_basse, haut_logo + 2 * mm)
+    y_texte_tp = None
+    if texte_tp:
+        y_texte_tp = position_texte_traite_par(cfg, bas_h, image_bas)
+        limite_basse = max(limite_basse, y_texte_tp + 0.72 * 12 + 2 * mm)
+
+    layout = calculer_layout_textes(
+        numero, direction, type_document, cfg, haut_h, limite_basse)
+    rects = {}
+    if layout:
+        texte, taille, base = layout[0]
+        rects["numero"] = _rect_local_vers_visuel(
+            cfg, *_bbox_texte(texte, taille, base))
+        index = 1
+        if direction and len(layout) > index:
+            texte, taille, base = layout[index]
+            rects["direction"] = _rect_local_vers_visuel(
+                cfg, *_bbox_texte(texte, taille, base))
+            index += 1
+        lignes = [_bbox_texte(texte, taille, base)
+                  for texte, taille, base in layout[index:]]
+        if lignes:
+            rects["type"] = _rect_local_vers_visuel(
+                cfg, *_union_bbox(lignes))
+
+    if texte_tp:
+        largeur = stringWidth(texte_tp, "Helvetica", 12)
+        rects["traite_par"] = _rect_local_vers_visuel(
+            cfg, 0.0, y_texte_tp, largeur, 0.94 * 12)
+
+    if image_bas:
+        largeur, hauteur = _taille_image(chemin_bas, 40 * mm, bas_h)
+        rects["logo_bas"] = _rect_local_vers_visuel(
+            cfg, 0.0, haut_logo - bas_h / 2, largeur, hauteur)
+    if image_haut:
+        largeur, hauteur = _taille_image(chemin_haut, 40 * mm, haut_h)
+        rects["logo_haut"] = _rect_local_vers_visuel(
+            cfg, 0.0, cfg["zone_h"] / 2 - 1.2 * mm - haut_h / 2,
+            largeur, hauteur)
+    return rects
+
+
+def _placer_texte_rect(texte, police, largeur, hauteur, max_taille=80,
+                       retour=True):
+    """Choisit taille + lignes pour tenir dans un rectangle local."""
+    texte = str(texte)
+    if not texte:
+        return 0, []
+    taille = max(4.0, min(float(max_taille), hauteur / 1.2))
+    while taille > 4:
+        lignes = (decouper_lignes(texte, police, taille, max(1.0, largeur))
+                  if retour else [texte])
+        if not lignes:
+            lignes = [texte]
+        if (len(lignes) * 1.2 * taille <= hauteur
+                and all(stringWidth(ligne, police, taille) <= largeur
+                        for ligne in lignes)):
+            return taille, lignes
+        taille -= 0.5
+    return taille, [texte]
+
+
+def _dessiner_element_texte_layout(c, config, rect, texte, police,
+                                   max_taille, retour=True):
+    etiq_w = config["etiq_w"]
+    etiq_h = config["etiq_h"]
+    px = ((rect["x"] + rect["w"] / 2) * etiq_w)
+    py = etiq_h - (rect["y"] + rect["h"] / 2) * etiq_h
+    largeur = rect["h"] * etiq_h
+    hauteur = rect["w"] * etiq_w
+    c.saveState()
+    c.translate(px, py)
+    c.rotate(-90)
+    taille, lignes = _placer_texte_rect(
+        texte, police, largeur, hauteur, max_taille, retour)
+    pas = 1.2 * taille
+    haut = (len(lignes) - 1) * pas / 2
+    c.setFillColorRGB(0, 0, 0)
+    for index, ligne in enumerate(lignes):
+        c.setFont(police, taille)
+        c.drawCentredString(0, haut - index * pas - 0.35 * taille, ligne)
+    c.restoreState()
+
+
+def _dessiner_element_logo_layout(c, config, rect, chemin):
+    if not chemin or not os.path.isfile(chemin):
+        return
+    etiq_w = config["etiq_w"]
+    etiq_h = config["etiq_h"]
+    px = ((rect["x"] + rect["w"] / 2) * etiq_w)
+    py = etiq_h - (rect["y"] + rect["h"] / 2) * etiq_h
+    largeur = rect["h"] * etiq_h
+    hauteur = rect["w"] * etiq_w
+    c.saveState()
+    c.translate(px, py)
+    c.rotate(-90)
+    c.drawImage(ImageReader(chemin), 0, 0, width=largeur, height=hauteur,
+                preserveAspectRatio=True, anchor="c", mask="auto")
+    c.restoreState()
+
+
+def dessiner_etiquette_personnalisee(c, x, y, numero, direction,
+                                     type_document, config, opts):
+    layout = config.get("layout_personnalise") or {}
+    if not layout:
+        return
+    cfg = dict(config)
+    cfg["zone_w"] = config["etiq_h"]
+    cfg["zone_h"] = config["etiq_w"]
+    c.saveState()
+    c.translate(x, y)
+    if "numero" in layout:
+        _dessiner_element_texte_layout(
+            c, cfg, layout["numero"], str(numero), "Helvetica-Bold", 80,
+            retour=False)
+    if direction and "direction" in layout:
+        _dessiner_element_texte_layout(
+            c, cfg, layout["direction"], str(direction).upper(),
+            "Helvetica-Bold", 60)
+    if type_document and "type" in layout:
+        texte = re.sub(
+            r"(?i)\bpre\s*commission+\w*", "PRE\nCOMMISSIONING",
+            str(type_document)).upper()
+        _dessiner_element_texte_layout(
+            c, cfg, layout["type"], texte, "Helvetica-Bold", 60)
+    texte_tp = str(opts.get("texte_traite_par") or "").strip()
+    if texte_tp and "traite_par" in layout:
+        _dessiner_element_texte_layout(
+            c, cfg, layout["traite_par"], texte_tp, "Helvetica", 40)
+    chemin_haut = opts.get("logo_haut_chemin") or ""
+    if (opts.get("logo_haut") and "logo_haut" in layout
+            and chemin_haut):
+        _dessiner_element_logo_layout(
+            c, cfg, layout["logo_haut"], chemin_haut)
+    chemin_bas = opts.get("logo_bas_chemin") or ""
+    if (opts.get("logo_bas") and "logo_bas" in layout
+            and chemin_bas):
+        _dessiner_element_logo_layout(
+            c, cfg, layout["logo_bas"], chemin_bas)
+    c.restoreState()
+
+
 
 
 def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
@@ -347,6 +604,11 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     }
     if options:
         opts.update(options)
+
+    if config.get("layout_personnalise"):
+        dessiner_etiquette_personnalisee(
+            c, x, y, numero, direction, type_document, config, opts)
+        return
 
     c.saveState()
     c.translate(x + config["etiq_w"] / 2, y + config["etiq_h"] / 2)
@@ -362,15 +624,15 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     bas_w = 40 * mm
     bas_h = hauteur_logo_bas(config, opts.get("logo_bas_h", 14.0))
     image_bas = bool(opts["logo_bas"] and os.path.isfile(chemin_bas))
-    h_libelle = bas_h if image_bas else 14 * mm
     texte_tp = str(opts.get("texte_traite_par") or "").strip()
     limite_basse = -config["zone_h"] / 2 + 2 * mm
     if image_bas:
-        limite_basse = max(
-            limite_basse, -config["zone_h"] / 2 + 3 * mm + bas_h + 2 * mm)
+        haut_logo = (-config["zone_h"] / 2
+                     + config.get("marge_logo_bas", 3 * mm) + bas_h)
+        limite_basse = max(limite_basse, haut_logo + 2 * mm)
+    y_texte_tp = None
     if texte_tp:
-        y_texte_tp = (-config["zone_h"] / 2 + h_libelle
-                      + config["espace_traite_par"])
+        y_texte_tp = position_texte_traite_par(config, bas_h, image_bas)
         limite_basse = max(
             limite_basse, y_texte_tp + 0.72 * 12 + 2 * mm)
     dessiner_textes(
@@ -386,14 +648,13 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
 
     if texte_tp:
         c.setFont("Helvetica", 12)
-        c.drawCentredString(
-            0, -config["zone_h"] / 2 + h_libelle
-            + config["espace_traite_par"], texte_tp)
+        c.drawCentredString(0, y_texte_tp, texte_tp)
 
     if opts["logo_bas"] and image_bas:
         c.drawImage(
             ImageReader(chemin_bas), -bas_w / 2,
-            -config["zone_h"] / 2 + 3 * mm,
+            -config["zone_h"] / 2 + config.get("marge_logo_bas", 3 * mm)
+            + bas_h / 2,
             width=bas_w, height=bas_h, preserveAspectRatio=True,
             anchor="c", mask="auto")
     elif opts["logo_bas"] and chemin_bas:
@@ -407,6 +668,7 @@ CONFIG_CHRONO = {
     "decalage": 3 * mm, "taille_numero": 30, "taille_direction": 9,
     "taille_type": 9, "espace_court": 12 * mm,
     "espace_traite_par": 7 * mm, "suffixe": "Chrono",
+    "marge_logo_bas": 3 * mm,
 }
 
 CONFIG_BOITE = {
@@ -415,6 +677,7 @@ CONFIG_BOITE = {
     "decalage": 7 * mm, "taille_numero": 50, "taille_direction": 16,
     "taille_type": 16, "espace_court": 13 * mm,
     "espace_traite_par": 7 * mm, "suffixe": "Boite",
+    "marge_logo_bas": 3 * mm,
 }
 
 for cfg in (CONFIG_CHRONO, CONFIG_BOITE):
@@ -439,6 +702,61 @@ DISPOSITIONS = [
     ("chrono", "Chrono", CONFIG_CHRONO),
 ]
 CONFIGS = {cle: config for cle, _nom, config in DISPOSITIONS}
+
+CHAMPS_DIMENSIONS = (
+    ("etiq_w", "Largeur étiquette", 10.0, 210.0, 0.5),
+    ("etiq_h", "Hauteur étiquette", 10.0, 297.0, 0.5),
+    ("colonnes", "Colonnes", 1, 10, 1),
+    ("lignes", "Lignes", 1, 20, 1),
+    ("marge_haut", "Marge en haut", 0.0, 100.0, 0.5),
+    ("espace_x", "Espace horizontal", 0.0, 50.0, 0.5),
+    ("espace_y", "Espace vertical", 0.0, 50.0, 0.5),
+    ("decalage", "Décalage du texte", 0.0, 40.0, 0.5),
+    ("marge_logo_bas", "Marge image bas", 0.0, 40.0, 0.5),
+    ("espace_traite_par", "Espace traité par / logo", 0.0, 50.0, 0.5),
+)
+CHAMPS_DIMENSIONS_MM = (
+    "etiq_w", "etiq_h", "marge_haut", "espace_x", "espace_y",
+    "decalage", "marge_logo_bas", "espace_traite_par")
+DIMENSIONS_DEFAUT = {
+    cle: {
+        "etiq_w": round(config["etiq_w"] / mm, 1),
+        "etiq_h": round(config["etiq_h"] / mm, 1),
+        "colonnes": config["colonnes"],
+        "lignes": config["lignes"],
+        "marge_haut": round(config["marge_haut"] / mm, 1),
+        "espace_x": round(config["espace_x"] / mm, 1),
+        "espace_y": round(config["espace_y"] / mm, 1),
+        "decalage": round(config["decalage"] / mm, 1),
+        "marge_logo_bas": round(
+            config.get("marge_logo_bas", 3 * mm) / mm, 1),
+        "espace_traite_par": round(config["espace_traite_par"] / mm, 1),
+    }
+    for cle, _nom, config in DISPOSITIONS
+}
+DIMENSIONS_EMPREINTE = hashlib.sha256(
+    json.dumps(DIMENSIONS_DEFAUT, sort_keys=True).encode("utf-8")
+).hexdigest()[:16]
+
+
+def appliquer_dimensions(dimensions):
+    for cle, config in CONFIGS.items():
+        valeurs = dimensions.get(cle) or {}
+        defaut = DIMENSIONS_DEFAUT[cle]
+        for nom in CHAMPS_DIMENSIONS_MM:
+            try:
+                valeur = float(valeurs.get(nom, defaut[nom]))
+            except (TypeError, ValueError):
+                valeur = float(defaut[nom])
+            valeur = max(1.0 if nom in ("etiq_w", "etiq_h") else 0.0,
+                         valeur)
+            config[nom] = valeur * mm
+        for nom in ("colonnes", "lignes"):
+            try:
+                valeur = int(valeurs.get(nom, defaut[nom]))
+            except (TypeError, ValueError):
+                valeur = int(defaut[nom])
+            config[nom] = max(1, valeur)
 
 
 # ========= PALETTE / QSS (inspiré de pruneapp_gui4) =========
@@ -1338,15 +1656,86 @@ class EtiquetteWidget(QWidget):
         font.setPixelSize(max(1, round(taille_pt * self._ech())))
         return font
 
-    def _texte_centre(self, p, ly, texte, font):
-        """Replica de c.drawCentredString(0, ly, texte)."""
+    def _texte_centre(self, p, ly, texte, font, lx=0):
+        """Replica de c.drawCentredString(lx, ly, texte)."""
         p.save()
         p.setFont(font)
-        p.translate(self._pt(0, ly))
+        p.translate(self._pt(lx, ly))
         p.rotate(90)  # meme orientation que rotate(-90) du moteur (y Qt inverse)
         metrics = QFontMetrics(font)
         p.drawText(QPointF(-metrics.horizontalAdvance(texte) / 2, 0), texte)
         p.restore()
+
+    def _paint_layout(self, p):
+        layout = self.config.get("layout_personnalise") or {}
+        if not layout:
+            return False
+        cfg = dict(self.config)
+        cfg["zone_w"] = cfg["etiq_h"]
+        cfg["zone_h"] = cfg["etiq_w"]
+        s = self._ech()
+        zone_w = cfg["zone_w"]
+        zone_h = cfg["zone_h"]
+
+        def centre_rect(rect):
+            px = (rect["x"] + rect["w"] / 2) * self.width()
+            py = (rect["y"] + rect["h"] / 2) * self.height()
+            lx = (self.height() / 2 - py) / s
+            ly = (px - self.width() / 2) / s
+            largeur = rect["h"] * cfg["etiq_h"]
+            hauteur = rect["w"] * cfg["etiq_w"]
+            return lx, ly, largeur, hauteur
+
+        def texte(nom, valeur, police, max_taille, retour=True):
+            rect = layout.get(nom)
+            if not rect or not valeur:
+                return
+            lx, ly, largeur, hauteur = centre_rect(rect)
+            taille, lignes = _placer_texte_rect(
+                valeur, police, largeur, hauteur, max_taille, retour)
+            if not lignes:
+                return
+            font = self._police(police != "Helvetica", taille)
+            pas = 1.2 * taille
+            haut = (len(lignes) - 1) * pas / 2
+            for index, ligne in enumerate(lignes):
+                self._texte_centre(
+                    p, ly + haut - index * pas - 0.35 * taille,
+                    ligne, font, lx)
+
+        def logo(nom, chemin):
+            rect = layout.get(nom)
+            if not rect or not chemin:
+                return
+            pix = _charger_pixmap(chemin)
+            if pix.isNull():
+                return
+            lx, ly, largeur, hauteur = centre_rect(rect)
+            cible = pix.scaled(max(1, round(largeur * s)),
+                               max(1, round(hauteur * s)),
+                               Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            p.save()
+            p.translate(self._pt(lx, ly))
+            p.rotate(90)
+            p.drawPixmap(
+                QPointF(-cible.width() / 2, -cible.height() / 2), cible)
+            p.restore()
+
+        cote, direction, type_doc = self.etiq[:3]
+        texte("numero", str(cote), "Helvetica-Bold", 80, False)
+        texte("direction", str(direction).upper(), "Helvetica-Bold", 60)
+        if type_doc:
+            texte("type", re.sub(
+                r"(?i)\bpre\s*commission+\w*", "PRE\nCOMMISSIONING",
+                str(type_doc)).upper(), "Helvetica-Bold", 60)
+        texte("traite_par",
+              str(self.options.get("texte_traite_par") or "").strip(),
+              "Helvetica", 40)
+        if self.options.get("logo_haut"):
+            logo("logo_haut", self.options.get("logo_haut_chemin") or "")
+        if self.options.get("logo_bas"):
+            logo("logo_bas", self.options.get("logo_bas_chemin") or "")
+        return True
 
     def _image(self, p, chemin, lx, ly, lw, lh):
         s = self._ech()
@@ -1371,6 +1760,12 @@ class EtiquetteWidget(QWidget):
         p.setRenderHint(QPainter.TextAntialiasing, True)
         p.fillRect(self.rect(), QColor("#ffffff"))
 
+        if self.config.get("layout_personnalise"):
+            self._paint_layout(p)
+            p.setPen(QPen(QColor("#1a73e8"), 2))
+            p.drawRect(self.rect().adjusted(1, 1, -2, -2))
+            return
+
         config = self.config
         zone_w = config["etiq_h"]
         zone_h = config["etiq_w"]
@@ -1392,20 +1787,20 @@ class EtiquetteWidget(QWidget):
             self.options.get("logo_bas", False)
             and chemin_bas
             and not _charger_pixmap(chemin_bas).isNull())
-        h_libelle = bas_h if image_bas else 14 * mm
         texte_tp = str(self.options.get("texte_traite_par") or "").strip()
-        limite_basse = -zone_h / 2 + 2 * mm
-        if image_bas:
-            limite_basse = max(
-                limite_basse, -zone_h / 2 + 3 * mm + bas_h + 2 * mm)
-        if texte_tp:
-            y_texte_tp = (-zone_h / 2 + h_libelle
-                          + config["espace_traite_par"])
-            limite_basse = max(
-                limite_basse, y_texte_tp + 0.72 * 12 + 2 * mm)
-
         config["zone_w"] = zone_w
         config["zone_h"] = zone_h
+        limite_basse = -zone_h / 2 + 2 * mm
+        if image_bas:
+            haut_logo = (-zone_h / 2
+                         + config.get("marge_logo_bas", 3 * mm) + bas_h)
+            limite_basse = max(limite_basse, haut_logo + 2 * mm)
+        y_texte_tp = None
+        if texte_tp:
+            y_texte_tp = position_texte_traite_par(
+                config, bas_h, image_bas)
+            limite_basse = max(
+                limite_basse, y_texte_tp + 0.72 * 12 + 2 * mm)
         texte_layout = calculer_layout_textes(
             cote, direction, type_doc, config, haut_h, limite_basse)
         for texte, taille, y in texte_layout:
@@ -1418,13 +1813,12 @@ class EtiquetteWidget(QWidget):
 
         if texte_tp:
             self._texte_centre(
-                p, -zone_h / 2 + h_libelle
-                + config["espace_traite_par"],
-                texte_tp, self._police(False, 12))
+                p, y_texte_tp, texte_tp, self._police(False, 12))
 
         if image_bas:
             self._image(p, chemin_bas, -bas_w / 2,
-                        -zone_h / 2 + 3 * mm, bas_w, bas_h)
+                        -zone_h / 2 + config.get("marge_logo_bas", 3 * mm),
+                        bas_w, bas_h)
 
         # ----- contour de l'emplacement -----
         p.setPen(QPen(QColor("#1a73e8"), 2))
@@ -1572,6 +1966,258 @@ class CorrectionNonRendusDialog(QDialog):
         self.accept()
 
 
+# ========= ÉDITEUR VISUEL DE MISE EN PAGE =========
+
+
+class ElementBox(QFrame):
+    """Cadre déplaçable/redimensionnable d'un élément d'étiquette."""
+
+    MARGE_POIGNEE = 18
+
+    def __init__(self, canvas, nom, libelle, parent=None):
+        super().__init__(parent)
+        self.canvas = canvas
+        self.nom = nom
+        self._mode = None
+        self._debut = None
+        self.setMouseTracking(True)
+        self.setCursor(Qt.SizeAllCursor)
+        self.setStyleSheet(
+            "ElementBox { background: rgba(26, 115, 232, 28);"
+            " border: 2px solid #1a73e8; border-radius: 3px; }")
+        etiquette = QLabel(libelle, self)
+        etiquette.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        etiquette.setStyleSheet(
+            "QLabel { background: transparent; color: #0b57d0;"
+            " font-size: 10px; font-weight: 600; }")
+        etiquette.move(4, 2)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setPen(QPen(QColor("#0b57d0"), 2))
+        cote_x = self.width() - 4
+        cote_y = self.height() - 4
+        for decalage in (0, 5, 10):
+            p.drawLine(cote_x - decalage, cote_y, cote_x, cote_y - decalage)
+
+    def _sur_poignee(self, pos):
+        return QRect(
+            self.width() - self.MARGE_POIGNEE,
+            self.height() - self.MARGE_POIGNEE,
+            self.MARGE_POIGNEE, self.MARGE_POIGNEE).contains(pos)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return super().mousePressEvent(event)
+        pos = event.position().toPoint()
+        self._mode = "resize" if self._sur_poignee(pos) else "move"
+        self._debut = event.globalPosition().toPoint()
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if not self._mode:
+            pos = event.position().toPoint()
+            self.setCursor(
+                Qt.SizeFDiagCursor if self._sur_poignee(pos)
+                else Qt.SizeAllCursor)
+            return super().mouseMoveEvent(event)
+        delta = event.globalPosition().toPoint() - self._debut
+        if self._mode == "move":
+            self.canvas.deplacer(self.nom, delta.x(), delta.y())
+        else:
+            self.canvas.redimensionner(self.nom, delta.x(), delta.y())
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        self._mode = None
+        self._debut = None
+        event.accept()
+
+
+class LayoutCanvas(QWidget):
+    """Étiquette WYSIWYG avec cadres d'éléments déplaçables."""
+
+    def __init__(self, config, etiquette, options, layout, parent=None):
+        super().__init__(parent)
+        self.config = dict(config)
+        self.options = dict(options)
+        self.layouts = {
+            nom: dict(rect) for nom, rect in (layout or {}).items()}
+        self.config["layout_personnalise"] = self.layouts
+        etiq_w = self.config["etiq_w"]
+        etiq_h = self.config["etiq_h"]
+        self.echelle = min(700.0 / etiq_w, 470.0 / etiq_h)
+        largeur = max(120, round(etiq_w * self.echelle))
+        hauteur = max(80, round(etiq_h * self.echelle))
+        self.setFixedSize(largeur, hauteur)
+        self.sticker = EtiquetteWidget(
+            etiquette, self.config, self.options, largeur, hauteur, parent=self)
+        self._cadres = {}
+        self._construire_cadres()
+
+    def _geometrie(self, rect):
+        return QRect(
+            round(rect["x"] * self.width()),
+            round(rect["y"] * self.height()),
+            max(12, round(rect["w"] * self.width())),
+            max(10, round(rect["h"] * self.height())))
+
+    def _construire_cadres(self):
+        for cadre in self._cadres.values():
+            cadre.deleteLater()
+        self._cadres = {}
+        for nom, rect in self.layouts.items():
+            libelle = dict(ELEMENTS_LAYOUT).get(nom, nom)
+            cadre = ElementBox(self, nom, libelle, self)
+            cadre.setGeometry(self._geometrie(rect))
+            cadre.show()
+            cadre.raise_()
+            self._cadres[nom] = cadre
+
+    def _maj(self, nom):
+        self.layouts[nom] = _normaliser_rect_layout(self.layouts[nom])
+        cadre = self._cadres.get(nom)
+        if cadre:
+            cadre.setGeometry(self._geometrie(self.layouts[nom]))
+        self.sticker.update()
+
+    def deplacer(self, nom, dx, dy):
+        rect = dict(self.layouts[nom])
+        rect["x"] = max(
+            0.0, min(1.0 - rect["w"], rect["x"] + dx / self.width()))
+        rect["y"] = max(
+            0.0, min(1.0 - rect["h"], rect["y"] + dy / self.height()))
+        self.layouts[nom] = rect
+        self._maj(nom)
+
+    def redimensionner(self, nom, dx, dy):
+        rect = dict(self.layouts[nom])
+        rect["w"] = max(
+            0.03, min(1.0 - rect["x"], rect["w"] + dx / self.width()))
+        rect["h"] = max(
+            0.03, min(1.0 - rect["y"], rect["h"] + dy / self.height()))
+        self.layouts[nom] = rect
+        self._maj(nom)
+
+    def reinitialiser(self, layout):
+        self.layouts = {
+            nom: dict(rect) for nom, rect in (layout or {}).items()}
+        self.config["layout_personnalise"] = self.layouts
+        self.sticker.config["layout_personnalise"] = self.layouts
+        self.sticker.update()
+        self._construire_cadres()
+
+
+def _rects_editeur(config, etiquette, options):
+    rects = rects_par_defaut(
+        config, etiquette[0], etiquette[1], etiquette[2], options)
+    repli = {
+        "numero": (0.22, 0.04, 0.56, 0.20),
+        "direction": (0.28, 0.30, 0.44, 0.08),
+        "type": (0.08, 0.42, 0.84, 0.20),
+        "traite_par": (0.28, 0.82, 0.44, 0.08),
+    }
+    for nom, (x, y, w, h) in repli.items():
+        if nom in rects:
+            continue
+        if nom == "traite_par":
+            y = max(0.02, min(0.80, y))
+            if "logo_bas" in rects:
+                bas = rects["logo_bas"]
+                y = max(0.02, bas["y"] - h - 0.01)
+        rects[nom] = _normaliser_rect_layout(
+            {"x": x, "y": y, "w": w, "h": h})
+    for nom in ("logo_haut", "logo_bas"):
+        if nom not in rects:
+            continue
+        actif = options.get(
+            "logo_haut" if nom == "logo_haut" else "logo_bas")
+        chemin = options.get(
+            "logo_haut_chemin" if nom == "logo_haut" else "logo_bas_chemin")
+        if not actif or not chemin or not os.path.isfile(chemin):
+            rects.pop(nom, None)
+    return rects
+
+
+class LayoutEditorDialog(QDialog):
+    """Éditeur visuel de position/taille des éléments d'une étiquette."""
+
+    def __init__(self, parent, layouts, options, etiquettes):
+        super().__init__(parent)
+        self.setWindowTitle("Changer la position et la taille des éléments")
+        self.resize(1000, 760)
+        self._canvas = {}
+        self._defauts = {}
+        self._etiquettes = etiquettes
+        self._options = options
+        self._layouts_initiaux = {
+            cle: {nom: dict(rect) for nom, rect in elements.items()}
+            for cle, elements in (layouts or {}).items()}
+
+        layout = QVBoxLayout(self)
+        aide = QLabel(
+            "Faites glisser un cadre pour déplacer l'élément ; utilisez la "
+            "poignée en bas à droite pour le redimensionner. Les cadres "
+            "restent dans les limites de l'étiquette.")
+        aide.setProperty("role", "hint")
+        aide.setWordWrap(True)
+        layout.addWidget(aide)
+
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        for cle, nom, config in DISPOSITIONS:
+            etiquette = etiquettes.get(cle)
+            if not etiquette:
+                etiquette = ("0001", "DIRECTION", "TYPE", "SERVICE", cle)
+            defauts = _rects_editeur(config, etiquette, options)
+            base = dict(defauts)
+            base.update(self._layouts_initiaux.get(cle) or {})
+            for nom_element in list(base):
+                base[nom_element] = _normaliser_rect_layout(base[nom_element])
+            canvas = LayoutCanvas(config, etiquette, options, base, self)
+            self._canvas[cle] = canvas
+            self._defauts[cle] = defauts
+            conteneur = QWidget()
+            vbox = QVBoxLayout(conteneur)
+            vbox.addWidget(canvas, 0, Qt.AlignCenter)
+            vbox.addStretch(1)
+            self.tabs.addTab(conteneur, nom)
+
+        boutons = QHBoxLayout()
+        reset = QPushButton("Réinitialiser cet onglet")
+        reset.setProperty("role", "ghost")
+        reset.clicked.connect(self._reinitialiser)
+        boutons.addWidget(reset)
+        boutons.addStretch(1)
+        annuler = QPushButton("Annuler")
+        annuler.setProperty("role", "ghost")
+        annuler.clicked.connect(self.reject)
+        boutons.addWidget(annuler)
+        enregistrer = QPushButton("Enregistrer")
+        enregistrer.setProperty("role", "primary")
+        enregistrer.clicked.connect(self.accept)
+        boutons.addWidget(enregistrer)
+        layout.addLayout(boutons)
+
+    def _cle_courante(self):
+        index = self.tabs.currentIndex()
+        if index < 0:
+            return None
+        return DISPOSITIONS[index][0]
+
+    def _reinitialiser(self):
+        cle = self._cle_courante()
+        if not cle:
+            return
+        self._canvas[cle].reinitialiser(self._defauts[cle])
+
+    def layouts(self):
+        return {
+            cle: {nom: dict(rect) for nom, rect in canvas.layouts.items()}
+            for cle, canvas in self._canvas.items()}
+
+
 # ========= DIALOGUE : APERÇU DES PLANCHES =========
 class PreviewDialog(QDialog):
     """Aperçu des planches : étiquettes rendues comme dans le PDF ;
@@ -1583,7 +2229,7 @@ class PreviewDialog(QDialog):
     """
 
     def __init__(self, parent, plans, non_rendus, options=None,
-                 manuel=False):
+                 manuel=False, editeur=None):
         """plans : {"boite": {"pages", "start", "occupied", "etiquettes",
         "config", ...}, "chrono": {...}}"""
         super().__init__(parent)
@@ -1600,6 +2246,7 @@ class PreviewDialog(QDialog):
             self.plans[cle] = copie
         self.options = options or {}
         self.manuel = bool(manuel)
+        self.editeur = editeur
         self._occupied = {
             cle: set(data.get("occupied") or ())
             for cle, data in self.plans.items()}
@@ -1649,6 +2296,11 @@ class PreviewDialog(QDialog):
 
         boutons = QHBoxLayout()
         boutons.addStretch(1)
+        if self.editeur:
+            editer = QPushButton("Changer position et taille")
+            editer.setProperty("role", "ghost")
+            editer.clicked.connect(self._editer_layout)
+            boutons.addWidget(editer)
         fermer = QPushButton("Fermer")
         fermer.setProperty("role", "ghost")
         fermer.clicked.connect(self.reject)
@@ -1659,6 +2311,17 @@ class PreviewDialog(QDialog):
         self.btn_generer.clicked.connect(self.accept)
         boutons.addWidget(self.btn_generer)
         layout.addLayout(boutons)
+
+    def _editer_layout(self):
+        if not self.editeur:
+            return
+        if not self.editeur():
+            return
+        for cle in list(self._onglets):
+            data = self.plans.get(cle)
+            if data:
+                data["config"] = CONFIGS[cle]
+                self._rafraichir_onglet(cle)
 
     # ---------- sélection manuelle ----------
     def _basculer(self, cle, slot):
@@ -1719,10 +2382,16 @@ class PreviewDialog(QDialog):
         config = data.get("config") or CONFIGS[cle]
         cols = config["colonnes"]
         cap = capacite(config)
-        if cle == "boite":
-            cell_w, cell_h = 194, 135
-        else:
-            cell_w, cell_h = 178, 70
+        page_w = float(config["page_w"])
+        page_h = float(config["page_h"])
+        echelle = min(820.0 / page_w, 540.0 / page_h)
+        cell_w = max(20, round(config["etiq_w"] * echelle))
+        cell_h = max(12, round(config["etiq_h"] * echelle))
+        planche_w = (cols * config["etiq_w"]
+                     + (cols - 1) * config["espace_x"])
+        depart_x = (page_w - planche_w) / 2
+        page_px_w = max(1, round(page_w * echelle))
+        page_px_h = max(1, round(page_h * echelle))
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -1767,17 +2436,25 @@ class PreviewDialog(QDialog):
             titre.setProperty("role", "pagetitle")
             bvl.addWidget(titre)
 
-            grid = QGridLayout()
-            grid.setSpacing(2)
+            page = QWidget(bloc)
+            page.setAttribute(Qt.WA_StyledBackground, True)
+            page.setStyleSheet(
+                "background-color:#ffffff; border:1px solid #c9ced6;")
+            page.setFixedSize(page_px_w, page_px_h)
             for slot, (etat, etiq) in enumerate(cells):
                 on_click = None
                 if self.manuel and p == 0:
                     on_click = (lambda s=slot, c=cle: self._basculer(c, s))
-                grid.addWidget(
-                    self._cellule(etat, etiq, config, cell_w, cell_h,
-                                  on_click),
-                    slot // cols, slot % cols)
-            bvl.addLayout(grid)
+                cellule = self._cellule(
+                    etat, etiq, config, cell_w, cell_h, on_click)
+                cellule.setParent(page)
+                x = (depart_x + (slot % cols)
+                     * (config["etiq_w"] + config["espace_x"]))
+                y = (config["marge_haut"] + (slot // cols)
+                     * (config["etiq_h"] + config["espace_y"]))
+                cellule.move(round(x * echelle), round(y * echelle))
+                cellule.show()
+            bvl.addWidget(page, 0, Qt.AlignHCenter)
             vbox.addWidget(bloc)
 
         vbox.addStretch(1)
@@ -2117,6 +2794,148 @@ class SaisieManuelleDialog(QDialog):
         self.accept()
 
 
+class DimensionsPanel(QWidget):
+    """Panneau réutilisable des dimensions et marges des étiquettes."""
+
+    def __init__(self, parent=None, dimensions=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        titre_dim = QLabel("Dimensions et marges des étiquettes")
+        titre_dim.setProperty("role", "pagetitle")
+        layout.addWidget(titre_dim)
+        hint_dim = QLabel(
+            "Valeurs en millimètres pour une feuille A4 (210 × 297 mm). "
+            "La planche est centrée horizontalement ; la marge du haut est "
+            "la distance au bord supérieur de la page.")
+        hint_dim.setWordWrap(True)
+        hint_dim.setProperty("role", "hint")
+        layout.addWidget(hint_dim)
+        onglets_dim = QTabWidget()
+        self.spins_dimensions = {}
+        self.labels_planche = {}
+        for cle, nom, _cfg in DISPOSITIONS:
+            valeurs = dict((dimensions or {}).get(cle) or {})
+            for nom_champ, _libelle, _mini, _maxi, _pas in CHAMPS_DIMENSIONS:
+                valeurs.setdefault(nom_champ, DIMENSIONS_DEFAUT[cle][nom_champ])
+            page_dim = QWidget()
+            grille_dim = QGridLayout(page_dim)
+            grille_dim.setHorizontalSpacing(12)
+            grille_dim.setVerticalSpacing(6)
+            spins = {}
+            for ligne_champ, (nom_champ, libelle, mini, maxi, pas) in enumerate(
+                    CHAMPS_DIMENSIONS):
+                label = QLabel(libelle)
+                label.setProperty("role", "fieldlabel")
+                grille_dim.addWidget(label, ligne_champ, 0)
+                if nom_champ in ("colonnes", "lignes"):
+                    spin = QSpinBox()
+                    spin.setRange(int(mini), int(maxi))
+                    spin.setSingleStep(int(pas))
+                else:
+                    spin = QDoubleSpinBox()
+                    spin.setRange(float(mini), float(maxi))
+                    spin.setDecimals(1)
+                    spin.setSingleStep(float(pas))
+                    spin.setSuffix(" mm")
+                try:
+                    spin.setValue(
+                        int(valeurs[nom_champ])
+                        if nom_champ in ("colonnes", "lignes")
+                        else float(valeurs[nom_champ]))
+                except (TypeError, ValueError):
+                    spin.setValue(DIMENSIONS_DEFAUT[cle][nom_champ])
+                grille_dim.addWidget(spin, ligne_champ, 1)
+                spins[nom_champ] = spin
+            self.spins_dimensions[cle] = spins
+            label_planche = QLabel()
+            label_planche.setProperty("role", "hint")
+            grille_dim.addWidget(
+                label_planche, len(CHAMPS_DIMENSIONS), 0, 1, 2)
+            self.labels_planche[cle] = label_planche
+            for spin in spins.values():
+                spin.valueChanged.connect(
+                    lambda _valeur, c=cle: self._maj_planche(c))
+            onglets_dim.addTab(page_dim, nom)
+        layout.addWidget(onglets_dim)
+        for cle in self.spins_dimensions:
+            self._maj_planche(cle)
+
+        ligne_reset = QHBoxLayout()
+        reset = QPushButton("Réinitialiser aux valeurs du code")
+        reset.setProperty("role", "ghost")
+        reset.setToolTip(
+            "Rétablit les dimensions du fichier smartlabel_with_cond_gui.py "
+            "même si des valeurs ont été enregistrées.")
+        reset.clicked.connect(self.reinitialiser)
+        ligne_reset.addWidget(reset)
+        ligne_reset.addStretch(1)
+        layout.addLayout(ligne_reset)
+
+    def dimensions(self):
+        return {
+            cle: {nom: spin.value() for nom, spin in spins.items()}
+            for cle, spins in self.spins_dimensions.items()}
+
+    def reinitialiser(self):
+        for cle, spins in self.spins_dimensions.items():
+            for nom, spin in spins.items():
+                valeur = DIMENSIONS_DEFAUT[cle][nom]
+                if nom in ("colonnes", "lignes"):
+                    spin.setValue(int(valeur))
+                else:
+                    spin.setValue(float(valeur))
+
+    def _maj_planche(self, cle):
+        spins = self.spins_dimensions.get(cle)
+        if not spins:
+            return
+        colonnes = spins["colonnes"].value()
+        lignes = spins["lignes"].value()
+        largeur = (colonnes * spins["etiq_w"].value()
+                   + (colonnes - 1) * spins["espace_x"].value())
+        hauteur = (spins["marge_haut"].value()
+                   + lignes * spins["etiq_h"].value()
+                   + (lignes - 1) * spins["espace_y"].value())
+        alerte = "" if largeur <= 210.01 and hauteur <= 297.01 else (
+            "  Attention : dépasse le format A4")
+        self.labels_planche[cle].setText(
+            f"Planche : {largeur:.1f} × {hauteur:.1f} mm{alerte}")
+
+
+class DimensionsDialog(QDialog):
+    """Fenêtre autonome des dimensions (compatibilité)."""
+
+    def __init__(self, parent=None, dimensions=None):
+        super().__init__(parent)
+        self.setWindowTitle("Dimensions des étiquettes")
+        self.resize(560, 640)
+        layout = QVBoxLayout(self)
+        self.panel = DimensionsPanel(self, dimensions)
+        self.spins_dimensions = self.panel.spins_dimensions
+        self.labels_planche = self.panel.labels_planche
+        layout.addWidget(self.panel, 1)
+        boutons = QHBoxLayout()
+        boutons.addStretch(1)
+        annuler = QPushButton("Annuler")
+        annuler.setProperty("role", "ghost")
+        annuler.clicked.connect(self.reject)
+        boutons.addWidget(annuler)
+        ok = QPushButton("Enregistrer")
+        ok.setProperty("role", "primary")
+        ok.clicked.connect(self.accept)
+        ok.setDefault(True)
+        boutons.addWidget(ok)
+        layout.addLayout(boutons)
+
+    def dimensions(self):
+        return self.panel.dimensions()
+
+    def _maj_planche(self, cle):
+        self.panel._maj_planche(cle)
+
+
 class PreferencesDialog(QDialog):
     """Choix de l'impact des actions sur le fichier Excel."""
 
@@ -2432,6 +3251,35 @@ class MainWindow(QMainWindow):
             "service": parser_liste(
                 settings.value("listes/services", "")),
         }
+        self.layouts = self._charger_layouts()
+        self._appliquer_layouts()
+
+    def _charger_layouts(self):
+        settings = self._settings()
+        layouts = {}
+        for cle, _nom, _config in DISPOSITIONS:
+            elements = {}
+            for nom, _libelle in ELEMENTS_LAYOUT:
+                brut = settings.value(f"layout/{cle}/{nom}")
+                if not brut:
+                    continue
+                try:
+                    rect = json.loads(brut)
+                    elements[nom] = _normaliser_rect_layout({
+                        "x": float(rect["x"]),
+                        "y": float(rect["y"]),
+                        "w": float(rect["w"]),
+                        "h": float(rect["h"]),
+                    })
+                except (TypeError, ValueError, KeyError):
+                    continue
+            if elements:
+                layouts[cle] = elements
+        return layouts
+
+    def _appliquer_layouts(self):
+        for cle, config in CONFIGS.items():
+            config["layout_personnalise"] = self.layouts.get(cle) or None
 
     def _sauver_preferences(self):
         settings = self._settings()
@@ -2447,6 +3295,9 @@ class MainWindow(QMainWindow):
                           joindre_liste(self.listes_predefinies["typedocumentaire"]))
         settings.setValue("listes/services",
                           joindre_liste(self.listes_predefinies["service"]))
+        for cle, elements in self.layouts.items():
+            for nom, rect in elements.items():
+                settings.setValue(f"layout/{cle}/{nom}", json.dumps(rect))
         settings.sync()
 
     def ouvrir_preferences(self):
@@ -2477,9 +3328,11 @@ class MainWindow(QMainWindow):
         header = QFrame()
         header.setProperty("role", "header")
         header.setAttribute(Qt.WA_StyledBackground, True)
-        layout = QHBoxLayout(header)
+        layout = QVBoxLayout(header)
         layout.setContentsMargins(14, 8, 14, 8)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
+        top_layout = QHBoxLayout()
+        top_layout.setSpacing(8)
 
         plate = QFrame()
         plate.setProperty("role", "logoplate")
@@ -2490,7 +3343,7 @@ class MainWindow(QMainWindow):
         logo.setPixmap(QPixmap("logo_bas.png").scaledToHeight(
             40, Qt.SmoothTransformation))
         plate_layout.addWidget(logo)
-        layout.addWidget(plate)
+        top_layout.addWidget(plate)
 
         titles = QWidget()
         tlay = QVBoxLayout(titles)
@@ -2502,8 +3355,8 @@ class MainWindow(QMainWindow):
         subtitle = QLabel("Étiquettes de cotation : aperçu et impression")
         subtitle.setProperty("role", "hint")
         tlay.addWidget(subtitle)
-        layout.addWidget(titles)
-        layout.addStretch(1)
+        top_layout.addWidget(titles)
+        top_layout.addStretch(1)
 
         file_chip = QFrame()
         file_chip.setProperty("role", "chip")
@@ -2519,7 +3372,11 @@ class MainWindow(QMainWindow):
         self.file_label.setMinimumWidth(140)
         self.file_label.setTextFormat(Qt.PlainText)
         chip_layout.addWidget(self.file_label)
-        layout.addWidget(file_chip)
+        top_layout.addWidget(file_chip)
+        layout.addLayout(top_layout)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
 
         self.prefs_btn = QPushButton("Préférences")
         self.prefs_btn.setProperty("role", "ghost")
@@ -2527,30 +3384,32 @@ class MainWindow(QMainWindow):
             "Choisir si les corrections et suppressions modifient le "
             "fichier Excel.")
         self.prefs_btn.clicked.connect(self.ouvrir_preferences)
-        layout.addWidget(self.prefs_btn)
+        actions.addWidget(self.prefs_btn)
 
         self.manual_btn = QPushButton("Saisie manuelle")
         self.manual_btn.setProperty("role", "ghost")
         self.manual_btn.setToolTip(
             "Ajouter des lignes sans fichier Excel.")
         self.manual_btn.clicked.connect(self.ouvrir_saisie_manuelle)
-        layout.addWidget(self.manual_btn)
+        actions.addWidget(self.manual_btn)
 
         self.open_btn = QPushButton("Ouvrir un classeur")
         self.open_btn.setProperty("role", "ghost")
         self.open_btn.clicked.connect(self.ouvrir_classeur)
-        layout.addWidget(self.open_btn)
+        actions.addWidget(self.open_btn)
 
         self.preview_btn = QPushButton("Aperçu avant impression")
         self.preview_btn.setProperty("role", "primary")
         self.preview_btn.setEnabled(False)
         self.preview_btn.clicked.connect(self.ouvrir_apercu)
-        layout.addWidget(self.preview_btn)
+        actions.addWidget(self.preview_btn)
 
         self.theme_btn = QPushButton("Sombre")
         self.theme_btn.setProperty("role", "ghost")
         self.theme_btn.clicked.connect(self._toggle_theme)
-        layout.addWidget(self.theme_btn)
+        actions.addWidget(self.theme_btn)
+        actions.addStretch(1)
+        layout.addLayout(actions)
 
         return header
 
@@ -3620,6 +4479,33 @@ class MainWindow(QMainWindow):
                 "suffixe": nom}
         return plans
 
+    def _exemples_layout(self):
+        exemples = {}
+        resultat = getattr(self, "resultat", None)
+        if resultat:
+            for cle, _nom, _config in DISPOSITIONS:
+                for etiquette in resultat.etiquettes:
+                    if cle in etiquette[3]:
+                        exemples[cle] = etiquette
+                        break
+        return exemples
+
+    def ouvrir_editeur_layout(self):
+        self.recalculer()
+        options = dict(self._options())
+        if not str(options.get("texte_traite_par") or "").strip():
+            options["texte_traite_par"] = "Service concerné"
+        dlg = LayoutEditorDialog(
+            self, self.layouts, options, self._exemples_layout())
+        if dlg.exec() != QDialog.Accepted:
+            return False
+        self.layouts = dlg.layouts()
+        self._appliquer_layouts()
+        self._sauver_preferences()
+        self.status_label.setText(
+            "Position et taille des éléments enregistrées.")
+        return True
+
     def ouvrir_apercu(self):
         if not self.lignes:
             return
@@ -3635,7 +4521,8 @@ class MainWindow(QMainWindow):
 
         dlg = PreviewDialog(
             self, plans, resultat.non_rendus, self._options(),
-            manuel=self.slots_mode == "manuel")
+            manuel=self.slots_mode == "manuel",
+            editeur=self.ouvrir_editeur_layout)
         if dlg.exec() == QDialog.Accepted:
             if self.slots_mode == "manuel":
                 for cle, etat in dlg.etats_finaux().items():
