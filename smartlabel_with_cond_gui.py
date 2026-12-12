@@ -547,7 +547,8 @@ def _dessiner_element_logo_layout(c, config, rect, chemin):
     c.translate(px, py)
     c.rotate(-90)
     c.drawImage(ImageReader(chemin), 0, 0, width=largeur, height=hauteur,
-                preserveAspectRatio=True, anchor="c", mask="auto")
+                preserveAspectRatio=True, anchor="c", anchorAtXY=True,
+                mask="auto")
     c.restoreState()
 
 
@@ -653,8 +654,7 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     if opts["logo_bas"] and image_bas:
         c.drawImage(
             ImageReader(chemin_bas), -bas_w / 2,
-            -config["zone_h"] / 2 + config.get("marge_logo_bas", 3 * mm)
-            + bas_h / 2,
+            -config["zone_h"] / 2 + config.get("marge_logo_bas", 3 * mm),
             width=bas_w, height=bas_h, preserveAspectRatio=True,
             anchor="c", mask="auto")
     elif opts["logo_bas"] and chemin_bas:
