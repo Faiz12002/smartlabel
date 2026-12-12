@@ -2538,12 +2538,13 @@ class SaisieManuelleDialog(QDialog):
     """Ajoute des lignes d'étiquettes sans fichier Excel."""
 
     def __init__(self, parent=None, lignes=None, listes=None,
-                 cote_digits=0):
+                 cote_digits=0, on_ajout=None):
         super().__init__(parent)
         self.setWindowTitle("Saisie manuelle")
         self.resize(620, 420)
         self.lignes = [dict(ligne) for ligne in (lignes or [])]
         self.cote_digits = int(cote_digits or 0)
+        self._on_ajout = on_ajout
         self._listes = {
             "direction": list((listes or {}).get("direction") or []),
             "typedocumentaire": list(
@@ -2556,10 +2557,10 @@ class SaisieManuelleDialog(QDialog):
         layout = QVBoxLayout(self)
         intro = QLabel(
             "Ajoutez des lignes sans fichier Excel. Renseignez la cote puis "
-            "les autres champs, et cliquez sur « Ajouter la ligne ». "
-            "Les lignes seront ensuite disponibles dans le tableau principal, "
-            "où vous pourrez les modifier, les supprimer ou exporter le "
-            "tableau vers Excel.")
+            "les autres champs, et cliquez sur « Ajouter la ligne » : elle "
+            "apparaît immédiatement dans le tableau principal. La fenêtre "
+            "reste ouverte et les champs se vident pour la ligne suivante. "
+            "Fermez cette fenêtre lorsque vous avez terminé.")
         intro.setWordWrap(True)
         intro.setProperty("role", "hint")
         layout.addWidget(intro)
@@ -2613,41 +2614,18 @@ class SaisieManuelleDialog(QDialog):
         actions.addWidget(self.btn_ajouter)
         layout.addLayout(actions)
 
-        self.label_resume = QLabel()
+        self.label_resume = QLabel(
+            "Chaque ligne ajoutée apparaît immédiatement dans le tableau "
+            "principal.")
+        self.label_resume.setWordWrap(True)
         self.label_resume.setProperty("role", "hint")
         layout.addWidget(self.label_resume)
         layout.addStretch(1)
-
-        bas = QHBoxLayout()
-        bas.addStretch(1)
-        self.btn_annuler = QPushButton("Annuler")
-        self.btn_annuler.setProperty("role", "ghost")
-        self.btn_annuler.clicked.connect(self.reject)
-        bas.addWidget(self.btn_annuler)
-        self.btn_utiliser = QPushButton("Utiliser ces lignes")
-        self.btn_utiliser.setProperty("role", "primary")
-        self.btn_utiliser.clicked.connect(self._valider)
-        bas.addWidget(self.btn_utiliser)
-        layout.addLayout(bas)
 
         self.champ_cote.returnPressed.connect(self._ajouter)
         self.champ_direction.returnPressed.connect(self._ajouter)
         self.champ_type.returnPressed.connect(self._ajouter)
         self.champ_service.returnPressed.connect(self._ajouter)
-        self._maj_resume()
-
-    def _maj_resume(self):
-        n = len(self.lignes)
-        if n == 1:
-            self.label_resume.setText(
-                "1 ligne prête à être utilisée dans le tableau principal.")
-        elif n:
-            self.label_resume.setText(
-                f"{n} lignes prêtes à être utilisées dans le tableau "
-                "principal.")
-        else:
-            self.label_resume.setText("Aucune ligne ajoutée pour le moment.")
-        self.btn_utiliser.setEnabled(bool(n))
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.FocusIn:
@@ -2680,16 +2658,13 @@ class SaisieManuelleDialog(QDialog):
             "service": self.champ_service.text().strip(),
             "cond": self.combo_cond.currentText(),
         })
+        if self._on_ajout is not None:
+            self._on_ajout([dict(ligne) for ligne in self.lignes])
         self._vider_formulaire()
         self.champ_cote.setFocus()
-        self._maj_resume()
-
-    def _valider(self):
-        if not self.lignes:
-            QMessageBox.warning(self, "Aucune ligne",
-                                "Ajoutez au moins une ligne.")
-            return
-        self.accept()
+        self.label_resume.setText(
+            f"Ligne « {cote} » ajoutée au tableau principal. "
+            "Vous pouvez en ajouter une autre.")
 
 
 class LigneManuelleDialog(QDialog):
@@ -3871,10 +3846,14 @@ class MainWindow(QMainWindow):
     def ouvrir_saisie_manuelle(self):
         dlg = SaisieManuelleDialog(
             self, self._manuel_lignes, self.listes_predefinies,
-            self.cote_digits_effectif())
-        if dlg.exec() != QDialog.Accepted:
-            return
-        self.charger_saisie_manuelle(dlg.lignes)
+            self.cote_digits_effectif(),
+            on_ajout=self._ligne_manuelle_ajoutee)
+        dlg.exec()
+
+    def _ligne_manuelle_ajoutee(self, lignes):
+        self.charger_saisie_manuelle(lignes)
+        self.status_label.setText(
+            f"Ligne manuelle ajoutée ({len(lignes)} au total).")
 
     def charger_saisie_manuelle(self, lignes):
         self._manuel_lignes = [dict(ligne) for ligne in lignes]

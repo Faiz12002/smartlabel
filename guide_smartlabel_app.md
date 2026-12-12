@@ -100,17 +100,19 @@ Vous pouvez créer des étiquettes **sans aucun fichier Excel**.
      propose les valeurs des **listes prédéfinies** (§5 bis) dès que vous tapez,
      et la liste complète s'affiche quand le champ est vide.
    - **Conditionnement** : choisissez **Boite** ou **Chrono**
-3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée).
-   Le compteur indique le nombre de lignes prêtes. Répétez pour chaque étiquette.
-4. Cliquez sur **« Utiliser ces lignes »** : elles s'ajoutent au tableau
-   « Lignes », avec **« Manuel »** dans la colonne **Source**. Elles peuvent
-   cohabiter avec les lignes d'un Excel déjà ouvert ; chacune garde son origine.
-   Vous pouvez ensuite faire **« Aperçu avant impression »** puis générer les
-   PDF normalement (§7 à §9).
+3. Cliquez sur **« Ajouter la ligne »** (ou appuyez sur Entrée) : la ligne est
+   **immédiatement ajoutée au tableau principal « Lignes »**, avec
+   **« Manuel »** dans la colonne **Source**. La fenêtre de saisie reste
+   ouverte et les champs se vident pour la ligne suivante. Répétez pour chaque
+   étiquette, puis fermez la fenêtre lorsque vous avez terminé.
+   Les lignes manuelles peuvent cohabiter avec celles d'un Excel déjà ouvert ;
+   chacune garde son origine. Vous pouvez ensuite faire **« Aperçu avant
+   impression »** puis générer les PDF normalement (§7 à §9).
 
-La fenêtre de saisie ne contient volontairement pas de tableau : la
-**modification**, la **suppression** et l'**export Excel** se font uniquement
-dans le tableau principal « Lignes » (voir §5).
+La fenêtre de saisie ne contient volontairement ni tableau, ni validation
+globale : chaque ajout est direct, et la **modification**, la **suppression** et
+l'**export Excel** se font uniquement dans le tableau principal « Lignes »
+(voir §5).
 
 ### Modifier, supprimer ou exporter une ligne manuelle
 
@@ -397,7 +399,7 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Comment supprimer plusieurs lignes d'un coup ? | Cliquez sur la première ligne puis **Maj+flèches** (ou **Maj+clic**, **Ctrl+clic**, **Ctrl+A**), puis **« Supprimer les N lignes »** ou la touche **Suppr**. Cette sélection est indépendante de la colonne **Inclure**. |
 | Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
-| Je veux réutiliser une saisie manuelle plus tard | Après avoir ajouté les lignes et cliqué sur « Utiliser ces lignes », cliquez sur « Exporter en Excel… » en haut du tableau, puis rouvrez ce fichier avec « Ouvrir un classeur ». |
+| Je veux réutiliser une saisie manuelle plus tard | Ajoutez les lignes (elles apparaissent directement dans le tableau), puis cliquez sur « Exporter en Excel… » en haut du tableau et rouvrez ce fichier avec « Ouvrir un classeur ». |
 | Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » (ou décochez-les dans l'aperçu en mode manuel) si vous utilisez une planche neuve. |
 
 ---
