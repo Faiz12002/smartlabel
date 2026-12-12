@@ -871,6 +871,15 @@ QComboBox QAbstractItemView {
 }
 QComboBox QAbstractItemView::item { padding: 5px 8px; min-height: 22px; }
 
+QListView {
+    background-color: @card; color: @text; border: 1px solid @border;
+    border-radius: 8px; padding: 4px; outline: 0;
+    selection-background-color: @blue_soft; selection-color: @text;
+}
+QListView::item { padding: 5px 8px; min-height: 22px; border-radius: 6px; }
+QListView::item:hover { background-color: @field_bg; }
+QListView::item:selected { background-color: @blue_soft; color: @text; }
+
 QCheckBox { spacing: 7px; font-weight: 600; }
 QCheckBox:disabled { color: @text2; }
 QCheckBox::indicator {
