@@ -1680,7 +1680,7 @@ class EtiquetteWidget(QWidget):
         def centre_rect(rect):
             px = (rect["x"] + rect["w"] / 2) * self.width()
             py = (rect["y"] + rect["h"] / 2) * self.height()
-            lx = (self.height() / 2 - py) / s
+            lx = (py - self.height() / 2) / s
             ly = (px - self.width() / 2) / s
             largeur = rect["h"] * cfg["etiq_h"]
             hauteur = rect["w"] * cfg["etiq_w"]
@@ -1979,7 +1979,7 @@ class ElementBox(QFrame):
         self.canvas = canvas
         self.nom = nom
         self._mode = None
-        self._debut = None
+        self._dernier = None
         self.setMouseTracking(True)
         self.setCursor(Qt.SizeAllCursor)
         self.setStyleSheet(
@@ -2012,7 +2012,7 @@ class ElementBox(QFrame):
             return super().mousePressEvent(event)
         pos = event.position().toPoint()
         self._mode = "resize" if self._sur_poignee(pos) else "move"
-        self._debut = event.globalPosition().toPoint()
+        self._dernier = event.globalPosition()
         event.accept()
 
     def mouseMoveEvent(self, event):
@@ -2022,7 +2022,9 @@ class ElementBox(QFrame):
                 Qt.SizeFDiagCursor if self._sur_poignee(pos)
                 else Qt.SizeAllCursor)
             return super().mouseMoveEvent(event)
-        delta = event.globalPosition().toPoint() - self._debut
+        courant = event.globalPosition()
+        delta = courant - self._dernier
+        self._dernier = courant
         if self._mode == "move":
             self.canvas.deplacer(self.nom, delta.x(), delta.y())
         else:
@@ -2031,7 +2033,7 @@ class ElementBox(QFrame):
 
     def mouseReleaseEvent(self, event):
         self._mode = None
-        self._debut = None
+        self._dernier = None
         event.accept()
 
 
