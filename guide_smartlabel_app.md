@@ -114,12 +114,14 @@ globale : chaque ajout est direct, et la **modification**, la **suppression** et
 l'**export Excel** se font uniquement dans le tableau principal « Lignes »
 (voir §5).
 
-### Modifier, supprimer ou exporter une ligne manuelle
+### Modifier, supprimer ou exporter une ligne
 
-- **Modifier** : sélectionnez une seule ligne **Manuel**, puis cliquez sur
-  **« Modifier la ligne »**. Corrigez les champs et validez.
-- **Supprimer** : sélectionnez une ou plusieurs lignes **Manuel**, puis cliquez
-  sur **« Supprimer la ligne »** (ou appuyez sur **Suppr**).
+- **Modifier** : sélectionnez une seule ligne, puis cliquez sur
+  **« Modifier la ligne »**. Corrigez les champs et validez. La modification
+  vaut pour la session et ne touche pas au fichier Excel.
+- **Supprimer** : sélectionnez une ou plusieurs lignes, puis cliquez sur
+  **« Supprimer la ligne »** (ou appuyez sur **Suppr**). La suppression vaut
+  pour la session et ne touche pas au fichier Excel.
 - **Exporter en Excel** : cliquez sur **« Exporter en Excel… »** en haut du
   tableau. Tout le tableau est enregistré dans un **nouveau** classeur, sans
   modifier le fichier Excel d'origine. Ce fichier pourra être rouvert plus tard
@@ -152,18 +154,17 @@ En haut du tableau :
   tableur. La sélection (surbrillance) sert à **modifier** ou **supprimer** : elle
   ne modifie jamais la colonne **Inclure**, qui reste le choix des lignes à
   imprimer.
-- **Modifier la ligne** : disponible pour une seule ligne **Manuel** à la fois.
-  Ouvre une fenêtre de correction ; les lignes **Excel** se corrigent dans le
-  fichier ou lors de la génération des PDF.
+- **Modifier la ligne** : disponible pour une seule ligne à la fois, qu'elle
+  vienne d'Excel ou de la saisie manuelle. Ouvre une fenêtre de correction ; les
+  changements restent dans l'application et **ne modifient jamais le fichier
+  Excel**.
 - **Exporter en Excel…** : enregistre tout le tableau dans un nouveau classeur
-  Excel, sans toucher au fichier d'origine.
-- **Supprimer la ligne** / **Supprimer les N lignes** : supprime toutes les lignes
-  sélectionnées (également avec la touche **Suppr** ou un clic droit). Les lignes
-  **Manuel** sont toujours supprimables et ne touchent jamais le fichier Excel.
-  Les lignes **Excel** ne sont supprimables que si l'option est activée dans
-  **« Préférences »** (§5 bis) ; si la sélection mélange des lignes Excel
-  interdites et des lignes manuelles, rien n'est supprimé et un message explique
-  pourquoi.
+  Excel, sans toucher au fichier d'origine. C'est le moyen de conserver une
+  version corrigée.
+- **Supprimer la ligne** / **Supprimer les N lignes** : retire toutes les lignes
+  sélectionnées du tableau pour cette session (également avec la touche **Suppr**
+  ou un clic droit). Les lignes **Manuel** comme les lignes **Excel** peuvent
+  être retirées ; le fichier Excel d'origine reste intact.
 - Les compteurs **Boite**, **Chrono**, **Non rendues**, **Sélection** se mettent à jour
   automatiquement.
 
@@ -175,32 +176,28 @@ Ce sont des lignes qui **ne peuvent pas être imprimées**. Les raisons principa
 - le **Type documentaire** est vide ;
 - la **Direction** ET le **Service** sont vides en même temps.
 
-Deux solutions : corriger les données dans Excel (ligne **Excel**), ou avec
-**« Modifier la ligne »** dans le tableau principal (ligne **Manuel**), ou
-laisser ces lignes de côté (elles ne seront simplement pas imprimées).
+Deux solutions : corriger les données avec **« Modifier la ligne »** dans le
+tableau principal, ou laisser ces lignes de côté (elles ne seront simplement pas
+imprimées). Lors de la génération des PDF, une fenêtre de correction est aussi
+proposée pour les lignes Excel (§9).
 
-> Les lignes **Excel** ne se modifient pas directement dans le tableau : leur
-> contenu est celui du fichier. Pour les corriger, utilisez la fenêtre proposée
-> lors de la génération des PDF (§9), ou modifiez l'Excel puis rouvrez-le. Les
-> lignes **Manuel** se modifient ici avec **« Modifier la ligne »** et se
-> suppriment avec **« Supprimer la ligne »** (ou **Suppr**).
+> Toutes les corrections et suppressions sont **propres à la session** : le
+> fichier Excel d'origine n'est jamais modifié. Pour conserver les changements,
+> cliquez sur **« Exporter en Excel… »** : un nouveau classeur est créé avec le
+> tableau corrigé.
 
 ---
 
-## 5 bis. Préférences : modifier ou non le fichier Excel
+## 5 bis. Préférences : cotes, planches et listes
 
-Le bouton **« Préférences »** (en haut de la fenêtre) permet de choisir ce qui est
-écrit dans votre fichier Excel. Les réglages sont mémorisés pour les prochaines
-ouvertures.
+Le bouton **« Préférences »** (en haut de la fenêtre) permet de régler le format
+des cotes, le remplissage des planches et les listes de saisie. Les réglages sont
+mémorisés pour les prochaines ouvertures.
 
-| Option | Effet |
-|---|---|
-| **Enregistrer les corrections dans le fichier Excel** (activé par défaut) | La fenêtre « Corriger les données non conformes » enregistre les corrections dans le fichier Excel. Décochée : les corrections ne servent qu'à l'aperçu et aux PDF de cette session, le fichier Excel reste intact. |
-| **Autoriser la suppression des lignes Excel dans le tableau** (désactivé par défaut) | Autorise le bouton **« Supprimer la ligne »** (et la touche **Suppr**) sur une ligne dont la Source est **Excel**. |
-| **Écrire les suppressions dans le fichier Excel** (activé par défaut) | Coché : la ligne est réellement retirée du fichier Excel. Décoché : elle est seulement masquée pour cette session et réapparaît au prochain chargement du classeur. |
-
-> Les lignes **Manuel** peuvent toujours être supprimées depuis le tableau, quel
-> que soit le réglage, et ne sont jamais écrites dans le fichier Excel.
+> **Le fichier Excel d'origine n'est jamais modifié.** Les corrections et
+> suppressions restent valables pour la session en cours ; utilisez
+> **« Exporter en Excel… »** dans le tableau principal pour enregistrer une
+> copie corrigée.
 
 ### Emplacements des planches
 
@@ -353,21 +350,20 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 <img src="screenguide/16.jpg">
 
    - double-cliquez sur une cellule pour la corriger ;
-   - **« Enregistrer et vérifier »** : enregistre dans Excel et revérifie ;
-   - **« Enregistrer et continuer »** : enregistre et génère quand même ;
+   - **« Appliquer et vérifier »** : applique les corrections à la session et
+     revérifie ;
+   - **« Appliquer et continuer »** : applique les corrections et génère quand
+     même ;
    - **« Annuler »** : arrête tout, aucun PDF n'est créé.
 
-   > Par défaut, les corrections sont écrites **directement dans votre fichier
-   > Excel**. Pour les appliquer seulement à la session (sans modifier le fichier),
-   > décochez **« Enregistrer les corrections dans le fichier Excel »** dans
-   > **« Préférences »** (§5 bis) : les boutons deviennent « Appliquer et … ».
-   > En cas de doute, travaillez sur une **copie** de votre Excel.
+   > Les corrections sont appliquées **uniquement dans l'application** : votre
+   > fichier Excel n'est jamais modifié. Pour conserver une version corrigée,
+   > utilisez ensuite **« Exporter en Excel… »** dans le tableau principal.
    >
-   > La fenêtre de correction ne concerne que les lignes **Excel** ; une ligne
-   > **Manuel** n'est jamais écrite dans le fichier Excel. Si des lignes
+   > La fenêtre de correction ne concerne que les lignes **Excel** ; les lignes
+   > **Manuel** se corrigent avec **« Modifier la ligne »**. Si des lignes
    > manuelles restent non imprimables, une simple confirmation vous prévient
-   > qu'elles ne seront pas imprimées (corrigez-les avec **« Modifier la
-   > ligne »** dans le tableau principal).
+   > qu'elles ne seront pas imprimées.
 
 3. Choisissez le **dossier de destination** des PDF
    (par défaut : le dossier `output-pdfs` à côté de l'application), puis validez.
@@ -388,16 +384,16 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Problème | Solution |
 |---|---|
 | Windows dit « a protégé votre PC » | « Informations complémentaires » puis « Exécuter quand même ». |
-| Impossible d'enregistrer les corrections | Fermez le fichier dans Excel (il ne doit pas être ouvert), vérifiez qu'il n'est pas en lecture seule, puis réessayez. |
+| Les corrections ne sont pas conservées après fermeture | C'est normal : le fichier Excel n'est jamais modifié. Cliquez sur **« Exporter en Excel… »** pour créer un classeur corrigé. |
 | Les colonnes ne sont pas reconnues | Une fenêtre de sélection apparaît : choisissez les colonnes vous-même, puis « Valider ». Vous pouvez aussi utiliser « Modifier les colonnes ». |
 | Le PDF est vide / aucune étiquette | Vérifiez que des lignes sont cochées dans **Inclure** et que **Sélection** est supérieur à 0. |
 | Une image ne s'affiche pas | Vérifiez que la case est cochée, que le fichier existe toujours et que le format est PNG/JPG/JPEG/BMP/GIF. |
-| Beaucoup de lignes « Non rendues » | Corrigez l'Excel : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
-| Je ne peux pas supprimer une ligne Excel | Ouvrez **« Préférences »** et cochez « Autoriser la suppression des lignes Excel dans le tableau ». |
+| Beaucoup de lignes « Non rendues » | Sélectionnez chaque ligne et utilisez **« Modifier la ligne »** : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
+| Je veux retirer une ligne Excel sans toucher au fichier | Sélectionnez-la puis cliquez sur **« Supprimer la ligne »** : elle est masquée pour la session. Le fichier Excel reste intact. |
 | Ma cote `1` s'affiche `0001`, comment changer ? | Ouvrez **« Préférences »** et réglez **« Nombre de chiffres »** (ou « Aucun format »). Si un fichier Excel est ouvert, c'est la largeur détectée dans l'Excel qui est prioritaire. |
 | Les listes Direction/Type/Service n'apparaissent pas | Vérifiez qu'elles sont remplies (une valeur par ligne) dans **« Préférences »** → **Listes prédéfinies**, puis rouvrez **« Saisie manuelle »**. |
 | Comment supprimer plusieurs lignes d'un coup ? | Cliquez sur la première ligne puis **Maj+flèches** (ou **Maj+clic**, **Ctrl+clic**, **Ctrl+A**), puis **« Supprimer les N lignes »** ou la touche **Suppr**. Cette sélection est indépendante de la colonne **Inclure**. |
-| Les corrections ne sont pas enregistrées dans Excel | Vérifiez que « Enregistrer les corrections dans le fichier Excel » est coché dans **« Préférences »**. |
+| Comment conserver les corrections ? | Cliquez sur **« Exporter en Excel… »** dans le tableau principal : un nouveau fichier est créé, l'original reste inchangé. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |
 | Je veux réutiliser une saisie manuelle plus tard | Ajoutez les lignes (elles apparaissent directement dans le tableau), puis cliquez sur « Exporter en Excel… » en haut du tableau et rouvrez ce fichier avec « Ouvrir un classeur ». |
 | Certains emplacements restent vides dans le PDF | C'est normal : ce sont les emplacements « déjà imprimé ». Faites « Réinitialiser » (ou décochez-les dans l'aperçu en mode manuel) si vous utilisez une planche neuve. |
@@ -406,10 +402,10 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 
 ## 11. Bonnes pratiques
 
-- Gardez toujours une **copie de sauvegarde** de votre Excel avant d'utiliser la correction
-  automatique (l'application peut modifier le fichier).
+- L'application ne modifie jamais votre Excel d'origine. Après des corrections ou
+  suppressions, cliquez sur **« Exporter en Excel… »** pour conserver une copie.
 - N'ouvrez qu'**un seul fichier Excel à la fois** dans l'application.
-- Fermez votre Excel avant de générer si vous prévoyez d'utiliser les corrections.
+- Vérifiez le tableau et l'aperçu avant d'exporter ou de générer les PDF.
 - Placez l'application dans un dossier simple (Bureau, Documents), pas dans un dossier
   système.
 - Une feuille Excel nommée **« Valeurs manquantes »**, si elle existe, est ignorée
