@@ -852,15 +852,17 @@ QLabel[role="statuspill"][tone="remove"] { background-color: @red_soft; color: @
 QLabel[role="statuspill"][tone="review"] { background-color: @amber_soft; color: @amber; }
 QLabel[role="slotmuted"] { font-size: 11px; font-style: italic; color: @text2; }
 
-QLineEdit, QComboBox, QSpinBox {
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit {
     background-color: @field_bg; border: 1px solid @border; border-radius: 10px;
     padding: 5px 10px; min-height: 24px; color: @text;
     selection-background-color: @primary; selection-color: #ffffff;
 }
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus {
     border: 2px solid @primary; padding: 4px 9px;
 }
-QLineEdit:disabled, QComboBox:disabled { color: @text2; background-color: @bg; }
+QLineEdit:disabled, QComboBox:disabled, QPlainTextEdit:disabled {
+    color: @text2; background-color: @bg;
+}
 QComboBox::drop-down { border: none; width: 26px; }
 QComboBox QAbstractItemView {
     background-color: @card; color: @text; border: 1px solid @border;
@@ -2939,14 +2941,15 @@ class DimensionsDialog(QDialog):
 
 
 class PreferencesDialog(QDialog):
-    """Choix de l'impact des actions sur le fichier Excel."""
+    """Réglages de l'application, présentés en cartes comme la fenêtre principale."""
 
     def __init__(self, parent=None, corrections=True, suppression=False,
                  suppression_ecrire=True, slots_mode="auto", remplis=None,
                  cote_digits=4, listes=None):
         super().__init__(parent)
         self.setWindowTitle("Préférences")
-        self.resize(720, 720)
+        self.resize(860, 780)
+        self.setMinimumSize(680, 560)
         self._listes = {
             "direction": list((listes or {}).get("direction") or []),
             "typedocumentaire": list(
@@ -2955,31 +2958,33 @@ class PreferencesDialog(QDialog):
         }
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(10, 10, 10, 10)
+        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setSpacing(12)
+        outer.addWidget(self._build_header())
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         contenu = QWidget()
-        layout = QVBoxLayout(contenu)
+        sections = QVBoxLayout(contenu)
+        sections.setContentsMargins(0, 0, 0, 0)
+        sections.setSpacing(12)
         scroll.setWidget(contenu)
         outer.addWidget(scroll, 1)
-        titre = QLabel("Fichier Excel")
-        titre.setProperty("role", "pagetitle")
-        layout.addWidget(titre)
-        hint = QLabel(
-            "Choisissez si les actions faites dans l'application modifient "
-            "votre fichier Excel ou seulement l'affichage de la session.")
-        hint.setWordWrap(True)
-        hint.setProperty("role", "hint")
-        layout.addWidget(hint)
 
+        # ----- Fichier Excel -----
+        carte, corps = self._section(
+            "Fichier Excel",
+            "Choisissez si les actions de l'application modifient votre "
+            "fichier Excel ou seulement l'affichage de la session.")
         self.chk_corrections = QCheckBox(
             "Enregistrer les corrections dans le fichier Excel")
         self.chk_corrections.setChecked(bool(corrections))
         self.chk_corrections.setToolTip(
             "Décoché : les corrections servent à l'aperçu et aux PDF de cette "
             "session, sans toucher au fichier Excel.")
-        layout.addWidget(self.chk_corrections)
+        corps.addWidget(self.chk_corrections)
 
         self.chk_suppression = QCheckBox(
             "Autoriser la suppression des lignes Excel dans le tableau")
@@ -2987,34 +2992,27 @@ class PreferencesDialog(QDialog):
         self.chk_suppression.setToolTip(
             "Décoché : les lignes Excel ne peuvent pas être supprimées depuis "
             "le tableau des lignes.")
-        layout.addWidget(self.chk_suppression)
+        corps.addWidget(self.chk_suppression)
 
         self.chk_suppression_ecrire = QCheckBox(
-            "Éffectuer les suppressions dans le fichier Excel")
+            "Effectuer les suppressions dans le fichier Excel")
         self.chk_suppression_ecrire.setChecked(bool(suppression_ecrire))
         self.chk_suppression_ecrire.setToolTip(
             "Décoché : la ligne est seulement masquée pour cette session ; "
             "elle réapparaîtra au prochain chargement du classeur.")
-        layout.addWidget(self.chk_suppression_ecrire)
+        corps.addWidget(self.chk_suppression_ecrire)
         self.chk_suppression.toggled.connect(self._maj_etats)
+        sections.addWidget(carte)
 
-        separateur = QFrame()
-        separateur.setFrameShape(QFrame.HLine)
-        separateur.setProperty("role", "separator")
-        layout.addWidget(separateur)
-
-        titre_cote = QLabel("Format de la cote")
-        titre_cote.setProperty("role", "pagetitle")
-        layout.addWidget(titre_cote)
-        hint_cote = QLabel(
+        # ----- Format de la cote -----
+        carte, corps = self._section(
+            "Format de la cote",
             "Les cotes composées uniquement de chiffres sont complétées par "
             "des zéros à gauche. Quand un fichier Excel est chargé, la "
             "largeur détectée dans ce fichier est prioritaire, y compris pour "
             "la saisie manuelle.")
-        hint_cote.setWordWrap(True)
-        hint_cote.setProperty("role", "hint")
-        layout.addWidget(hint_cote)
         ligne_cote = QHBoxLayout()
+        ligne_cote.setSpacing(10)
         label_cote = QLabel("Nombre de chiffres")
         label_cote.setProperty("role", "fieldlabel")
         ligne_cote.addWidget(label_cote)
@@ -3031,24 +3029,19 @@ class PreferencesDialog(QDialog):
             "Exemple avec 4 : 1 devient 0001, 45 devient 0045, 392 devient "
             "0392. « Aucun format » conserve la cote telle que saisie.")
         ligne_cote.addWidget(self.spin_cote)
+        self.label_cote_exemple = QLabel()
+        self.label_cote_exemple.setProperty("role", "hint")
+        ligne_cote.addWidget(self.label_cote_exemple)
         ligne_cote.addStretch(1)
-        layout.addLayout(ligne_cote)
+        corps.addLayout(ligne_cote)
+        self.spin_cote.valueChanged.connect(self._maj_exemple_cote)
+        sections.addWidget(carte)
 
-        separateur2 = QFrame()
-        separateur2.setFrameShape(QFrame.HLine)
-        separateur2.setProperty("role", "separator")
-        layout.addWidget(separateur2)
-
-        titre_slots = QLabel("Emplacements des planches")
-        titre_slots.setProperty("role", "pagetitle")
-        layout.addWidget(titre_slots)
-        hint_slots = QLabel(
+        # ----- Emplacements des planches -----
+        carte, corps = self._section(
+            "Emplacements des planches",
             "Choisissez comment l'application choisit le premier emplacement "
             "libre de la planche en cours.")
-        hint_slots.setWordWrap(True)
-        hint_slots.setProperty("role", "hint")
-        layout.addWidget(hint_slots)
-
         self.chk_slots_auto = QCheckBox(
             "Remplissage automatique des emplacements")
         self.chk_slots_auto.setChecked(slots_mode != "manuel")
@@ -3056,7 +3049,7 @@ class PreferencesDialog(QDialog):
             "Coché : l'application reprend automatiquement après les "
             "emplacements déjà imprimés. Décoché : vous cliquez dans "
             "l'aperçu sur les emplacements déjà remplis de la planche.")
-        layout.addWidget(self.chk_slots_auto)
+        corps.addWidget(self.chk_slots_auto)
         self.hint_slots_manuel = QLabel(
             "En mode manuel, après le chargement du classeur, cliquez dans "
             "l'aperçu sur les emplacements déjà remplis de la planche : le "
@@ -3064,60 +3057,117 @@ class PreferencesDialog(QDialog):
             "continue normalement.")
         self.hint_slots_manuel.setWordWrap(True)
         self.hint_slots_manuel.setProperty("role", "hint")
-        layout.addWidget(self.hint_slots_manuel)
+        self.hint_slots_manuel.setContentsMargins(25, 0, 0, 0)
+        corps.addWidget(self.hint_slots_manuel)
         self.chk_slots_auto.toggled.connect(self._maj_etats_slots)
+        sections.addWidget(carte)
 
-        separateur3 = QFrame()
-        separateur3.setFrameShape(QFrame.HLine)
-        separateur3.setProperty("role", "separator")
-        layout.addWidget(separateur3)
-
-        titre_listes = QLabel("Listes prédéfinies")
-        titre_listes.setProperty("role", "pagetitle")
-        layout.addWidget(titre_listes)
-        hint_listes = QLabel(
+        # ----- Listes prédéfinies -----
+        carte, corps = self._section(
+            "Listes prédéfinies",
             "Une valeur par ligne. Ces listes proposent une autocomplétion "
             "dans la fenêtre « Saisie manuelle » pour la direction, le type "
             "documentaire et le service.")
-        hint_listes.setWordWrap(True)
-        hint_listes.setProperty("role", "hint")
-        layout.addWidget(hint_listes)
         grille_listes = QGridLayout()
-        grille_listes.setHorizontalSpacing(10)
-        grille_listes.setVerticalSpacing(8)
+        grille_listes.setHorizontalSpacing(12)
+        grille_listes.setVerticalSpacing(6)
         self.edit_listes = {}
-        for ligne, (cle, libelle) in enumerate((
+        for colonne, (cle, libelle) in enumerate((
                 ("direction", "Directions"),
                 ("typedocumentaire", "Types documentaires"),
                 ("service", "Services"))):
             label = QLabel(libelle)
             label.setProperty("role", "fieldlabel")
-            label.setAlignment(Qt.AlignTop)
-            grille_listes.addWidget(label, ligne, 0)
+            grille_listes.addWidget(label, 0, colonne)
             edit = QPlainTextEdit()
             edit.setPlaceholderText("Une valeur par ligne")
-            edit.setFixedHeight(86)
+            edit.setFixedHeight(150)
             edit.setPlainText("\n".join(self._listes.get(cle, [])))
-            grille_listes.addWidget(edit, ligne, 1)
+            grille_listes.addWidget(edit, 1, colonne)
+            grille_listes.setColumnStretch(colonne, 1)
             self.edit_listes[cle] = edit
-        layout.addLayout(grille_listes)
+        corps.addLayout(grille_listes)
+        sections.addWidget(carte)
+        sections.addStretch(1)
 
-        layout.addStretch(1)
-        boutons = QHBoxLayout()
-        boutons.addStretch(1)
+        outer.addWidget(self._build_footer())
+
+        self._maj_etats()
+        self._maj_etats_slots()
+        self._maj_exemple_cote()
+
+    def _build_header(self):
+        header = QFrame()
+        header.setProperty("role", "header")
+        header.setAttribute(Qt.WA_StyledBackground, True)
+        ligne = QHBoxLayout(header)
+        ligne.setContentsMargins(18, 14, 18, 14)
+        ligne.setSpacing(12)
+
+        plate = QFrame()
+        plate.setProperty("role", "logoplate")
+        plate.setAttribute(Qt.WA_StyledBackground, True)
+        plate_layout = QHBoxLayout(plate)
+        plate_layout.setContentsMargins(5, 3, 5, 3)
+        logo = QLabel()
+        logo.setPixmap(QPixmap("logo_bas.png").scaledToHeight(
+            34, Qt.SmoothTransformation))
+        plate_layout.addWidget(logo)
+        ligne.addWidget(plate)
+
+        titres = QWidget()
+        tlay = QVBoxLayout(titres)
+        tlay.setContentsMargins(0, 0, 0, 0)
+        tlay.setSpacing(1)
+        titre = QLabel("Préférences")
+        titre.setProperty("role", "apptitle")
+        tlay.addWidget(titre)
+        sous_titre = QLabel(
+            "Export Excel, cotes, planches et listes de saisie.")
+        sous_titre.setProperty("role", "hint")
+        tlay.addWidget(sous_titre)
+        ligne.addWidget(titres)
+        ligne.addStretch(1)
+        return header
+
+    def _section(self, titre, hint):
+        carte = QFrame()
+        carte.setProperty("role", "card")
+        carte.setAttribute(Qt.WA_StyledBackground, True)
+        corps = QVBoxLayout(carte)
+        corps.setContentsMargins(18, 14, 18, 16)
+        corps.setSpacing(9)
+        label = QLabel(titre)
+        label.setProperty("role", "pagetitle")
+        corps.addWidget(label)
+        if hint:
+            aide = QLabel(hint)
+            aide.setWordWrap(True)
+            aide.setProperty("role", "hint")
+            corps.addWidget(aide)
+        return carte, corps
+
+    def _build_footer(self):
+        pied = QFrame()
+        pied.setProperty("role", "card")
+        pied.setAttribute(Qt.WA_StyledBackground, True)
+        ligne = QHBoxLayout(pied)
+        ligne.setContentsMargins(18, 10, 18, 10)
+        ligne.setSpacing(8)
+        note = QLabel("Les réglages sont mémorisés sur cet ordinateur.")
+        note.setProperty("role", "hint")
+        ligne.addWidget(note)
+        ligne.addStretch(1)
         annuler = QPushButton("Annuler")
         annuler.setProperty("role", "ghost")
         annuler.clicked.connect(self.reject)
-        boutons.addWidget(annuler)
+        ligne.addWidget(annuler)
         ok = QPushButton("Enregistrer")
         ok.setProperty("role", "primary")
         ok.clicked.connect(self.accept)
         ok.setDefault(True)
-        boutons.addWidget(ok)
-        outer.addLayout(boutons)
-
-        self._maj_etats()
-        self._maj_etats_slots()
+        ligne.addWidget(ok)
+        return pied
 
     def _maj_etats(self):
         self.chk_suppression_ecrire.setEnabled(
@@ -3126,6 +3176,16 @@ class PreferencesDialog(QDialog):
     def _maj_etats_slots(self):
         self.hint_slots_manuel.setVisible(
             not self.chk_slots_auto.isChecked())
+
+    def _maj_exemple_cote(self):
+        chiffres = self.spin_cote.value()
+        if chiffres:
+            exemple = str(1).zfill(chiffres)
+            self.label_cote_exemple.setText(
+                f"Exemple : 1 devient {exemple}")
+        else:
+            self.label_cote_exemple.setText(
+                "Les cotes sont conservées telles que saisies.")
 
     def valeurs(self):
         return (self.chk_corrections.isChecked(),
@@ -3474,12 +3534,6 @@ class MainWindow(QMainWindow):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
 
-        def champ_taille():
-            combo = QComboBox()
-            combo.addItems(["Petit", "Moyen", "Grand"])
-            combo.setCurrentText("Grand")
-            return combo
-
         def champ_chemin(valeur):
             champ = QLineEdit(valeur)
             champ.setReadOnly(True)
@@ -3496,15 +3550,9 @@ class MainWindow(QMainWindow):
         self.opt_haut.setChecked(False)
         self.opt_haut.setToolTip(
             "Affiche l'image sélectionnée au-dessus de la cote.")
-        grid.addWidget(self.opt_haut, 0, 0)
-        grid.addWidget(self._libelle_champ("Taille :"), 0, 1)
-        self.opt_haut_taille = champ_taille()
-        self.opt_haut_taille.setToolTip(
-            "Hauteur maximale : 10, 14 ou 18 mm. Le texte est réorganisé "
-            "si nécessaire pour éviter le chevauchement.")
-        grid.addWidget(self.opt_haut_taille, 0, 2)
+        grid.addWidget(self.opt_haut, 0, 0, 1, 2)
         self.opt_haut_path = champ_chemin("")
-        grid.addWidget(self.opt_haut_path, 0, 3)
+        grid.addWidget(self.opt_haut_path, 0, 2, 1, 2)
         self.opt_haut_browse = champ_parcourir(self.opt_haut_path)
         grid.addWidget(self.opt_haut_browse, 0, 4)
 
@@ -3513,12 +3561,9 @@ class MainWindow(QMainWindow):
         self.opt_bas.setChecked(False)
         self.opt_bas.setToolTip(
             "Affiche l'image sélectionnée en bas de l'étiquette.")
-        grid.addWidget(self.opt_bas, 1, 0)
-        grid.addWidget(self._libelle_champ("Taille :"), 1, 1)
-        self.opt_bas_taille = champ_taille()
-        grid.addWidget(self.opt_bas_taille, 1, 2)
+        grid.addWidget(self.opt_bas, 1, 0, 1, 2)
         self.opt_bas_path = champ_chemin("")
-        grid.addWidget(self.opt_bas_path, 1, 3)
+        grid.addWidget(self.opt_bas_path, 1, 2, 1, 2)
         self.opt_bas_browse = champ_parcourir(self.opt_bas_path)
         grid.addWidget(self.opt_bas_browse, 1, 4)
 
@@ -3533,8 +3578,14 @@ class MainWindow(QMainWindow):
             "laisser vide pour ne rien afficher.")
         grid.addWidget(self.opt_texte, 2, 2, 1, 3)
 
-        grid.setColumnStretch(3, 1)
+        grid.setColumnStretch(2, 1)
         lay.addLayout(grid)
+        hint_images = QLabel(
+            "La taille et la position des images se règlent dans l'aperçu "
+            "avec « Changer position et taille ».")
+        hint_images.setWordWrap(True)
+        hint_images.setProperty("role", "hint")
+        lay.addWidget(hint_images)
 
         self.opt_haut.toggled.connect(self._maj_options_images)
         self.opt_bas.toggled.connect(self._maj_options_images)
@@ -3556,24 +3607,19 @@ class MainWindow(QMainWindow):
     def _maj_options_images(self):
         haut = self.opt_haut.isChecked()
         bas = self.opt_bas.isChecked()
-        self.opt_haut_taille.setEnabled(haut)
         self.opt_haut_path.setEnabled(haut)
         self.opt_haut_browse.setEnabled(haut)
-        self.opt_bas_taille.setEnabled(bas)
         self.opt_bas_path.setEnabled(bas)
         self.opt_bas_browse.setEnabled(bas)
 
     def _options(self):
-        cle = {"Petit": "petit", "Moyen": "moyen", "Grand": "grand"}
         return {
             "logo_haut": self.opt_haut.isChecked(),
             "logo_haut_chemin": self.opt_haut_path.text().strip(),
-            "logo_haut_h": TAILLES_LOGO_HAUT[
-                cle[self.opt_haut_taille.currentText()]],
+            "logo_haut_h": TAILLES_LOGO_HAUT["grand"],
             "logo_bas": self.opt_bas.isChecked(),
             "logo_bas_chemin": self.opt_bas_path.text().strip(),
-            "logo_bas_h": TAILLES_LOGO_BAS[
-                cle[self.opt_bas_taille.currentText()]],
+            "logo_bas_h": TAILLES_LOGO_BAS["grand"],
             "texte_traite_par": self.opt_texte.text(),
         }
 

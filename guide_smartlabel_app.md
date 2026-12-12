@@ -244,9 +244,10 @@ Pour ajouter une image :
 
 1. Cochez **« Image en haut de la cote »** ou **« Image en bas »**.
 2. Cliquez sur **« Parcourir… »** et choisissez votre image.
-3. Choisissez la taille : **Petit**, **Moyen** ou **Grand**.
 
-Le champ **« Libellé au-dessus de l'image du bas »** permet d'écrire un texte juste
+La **taille** et la **position** des images se règlent dans l'aperçu, avec
+**« Changer position et taille »** (§7). Le champ
+**« Libellé au-dessus de l'image du bas »** permet d'écrire un texte juste
 au-dessus de l'image du bas (par exemple « Traité par »).
 Laissez vide si vous ne voulez aucun texte.
 
