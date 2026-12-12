@@ -2541,9 +2541,8 @@ class SaisieManuelleDialog(QDialog):
                  cote_digits=0):
         super().__init__(parent)
         self.setWindowTitle("Saisie manuelle")
-        self.resize(780, 540)
+        self.resize(620, 420)
         self.lignes = [dict(ligne) for ligne in (lignes or [])]
-        self._index_edition = None
         self.cote_digits = int(cote_digits or 0)
         self._listes = {
             "direction": list((listes or {}).get("direction") or []),
@@ -2558,8 +2557,9 @@ class SaisieManuelleDialog(QDialog):
         intro = QLabel(
             "Ajoutez des lignes sans fichier Excel. Renseignez la cote puis "
             "les autres champs, et cliquez sur « Ajouter la ligne ». "
-            "Vous pourrez générer les étiquettes, ou enregistrer ces lignes "
-            "dans un fichier Excel pour les réutiliser plus tard.")
+            "Les lignes seront ensuite disponibles dans le tableau principal, "
+            "où vous pourrez les modifier, les supprimer ou exporter le "
+            "tableau vers Excel.")
         intro.setWordWrap(True)
         intro.setProperty("role", "hint")
         layout.addWidget(intro)
@@ -2613,44 +2613,13 @@ class SaisieManuelleDialog(QDialog):
         actions.addWidget(self.btn_ajouter)
         layout.addLayout(actions)
 
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(
-            ["Cote", "Direction", "Type documentaire", "Service",
-             "Conditionnement"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.itemSelectionChanged.connect(self._maj_boutons)
-        self.table.itemDoubleClicked.connect(
-            lambda _item: self._modifier())
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        layout.addWidget(self.table, 1)
+        self.label_resume = QLabel()
+        self.label_resume.setProperty("role", "hint")
+        layout.addWidget(self.label_resume)
+        layout.addStretch(1)
 
         bas = QHBoxLayout()
-        self.btn_modifier = QPushButton("Modifier la ligne")
-        self.btn_modifier.setProperty("role", "ghost")
-        self.btn_modifier.clicked.connect(self._modifier)
-        bas.addWidget(self.btn_modifier)
-        self.btn_supprimer = QPushButton("Supprimer la ligne")
-        self.btn_supprimer.setProperty("role", "ghost")
-        self.btn_supprimer.clicked.connect(self._supprimer)
-        bas.addWidget(self.btn_supprimer)
-        self.btn_annuler_edition = QPushButton("Annuler la modification")
-        self.btn_annuler_edition.setProperty("role", "ghost")
-        self.btn_annuler_edition.clicked.connect(self._annuler_edition)
-        self.btn_annuler_edition.setVisible(False)
-        bas.addWidget(self.btn_annuler_edition)
         bas.addStretch(1)
-        self.btn_excel = QPushButton("Enregistrer en Excel…")
-        self.btn_excel.setProperty("role", "ghost")
-        self.btn_excel.clicked.connect(self._enregistrer_excel)
-        bas.addWidget(self.btn_excel)
         self.btn_annuler = QPushButton("Annuler")
         self.btn_annuler.setProperty("role", "ghost")
         self.btn_annuler.clicked.connect(self.reject)
@@ -2665,36 +2634,20 @@ class SaisieManuelleDialog(QDialog):
         self.champ_direction.returnPressed.connect(self._ajouter)
         self.champ_type.returnPressed.connect(self._ajouter)
         self.champ_service.returnPressed.connect(self._ajouter)
-        self._maj_table()
+        self._maj_resume()
 
-    def _maj_table(self, select_row=None):
-        self.table.blockSignals(True)
-        self.table.setRowCount(len(self.lignes))
-        for r, ligne in enumerate(self.lignes):
-            valeurs = [
-                ligne.get("cote", ""), ligne.get("direction", ""),
-                ligne.get("type_doc", ""), ligne.get("service", ""),
-                ligne.get("cond", ""),
-            ]
-            for c, texte in enumerate(valeurs):
-                self.table.setItem(r, c, self._cell(texte))
-        self.table.blockSignals(False)
-        if select_row is not None and 0 <= select_row < len(self.lignes):
-            self.table.selectRow(select_row)
-        self._maj_boutons()
-
-    def _maj_boutons(self):
-        actif = bool(self.lignes)
-        a_selection = 0 <= self.table.currentRow() < len(self.lignes)
-        self.btn_excel.setEnabled(actif)
-        self.btn_utiliser.setEnabled(actif)
-        self.btn_modifier.setEnabled(actif and a_selection)
-        self.btn_supprimer.setEnabled(actif and a_selection)
-        en_edition = self._index_edition is not None
-        self.btn_annuler_edition.setVisible(en_edition)
-        self.btn_ajouter.setText(
-            "Enregistrer la modification" if en_edition
-            else "Ajouter la ligne")
+    def _maj_resume(self):
+        n = len(self.lignes)
+        if n == 1:
+            self.label_resume.setText(
+                "1 ligne prête à être utilisée dans le tableau principal.")
+        elif n:
+            self.label_resume.setText(
+                f"{n} lignes prêtes à être utilisées dans le tableau "
+                "principal.")
+        else:
+            self.label_resume.setText("Aucune ligne ajoutée pour le moment.")
+        self.btn_utiliser.setEnabled(bool(n))
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.FocusIn:
@@ -2712,33 +2665,6 @@ class SaisieManuelleDialog(QDialog):
         self.champ_service.clear()
         self.combo_cond.setCurrentIndex(0)
 
-    def _modifier(self):
-        r = self.table.currentRow()
-        if not (0 <= r < len(self.lignes)):
-            return
-        ligne = self.lignes[r]
-        self.champ_cote.setText(ligne.get("cote", ""))
-        self.champ_direction.setText(ligne.get("direction", ""))
-        self.champ_type.setText(ligne.get("type_doc", ""))
-        self.champ_service.setText(ligne.get("service", ""))
-        cond = ligne.get("cond", "")
-        index = COND_MANUELLE.index(cond) if cond in COND_MANUELLE else 0
-        self.combo_cond.setCurrentIndex(index)
-        self._index_edition = r
-        self.champ_cote.setFocus()
-        self._maj_boutons()
-
-    def _annuler_edition(self):
-        self._index_edition = None
-        self._vider_formulaire()
-        self._maj_boutons()
-
-    @staticmethod
-    def _cell(texte):
-        item = QTableWidgetItem(str(texte))
-        item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-        return item
-
     def _ajouter(self):
         cote = formater_cote(self.champ_cote.text().strip(),
                              self.cote_digits)
@@ -2747,63 +2673,126 @@ class SaisieManuelleDialog(QDialog):
                                 "Renseignez au moins la cote.")
             self.champ_cote.setFocus()
             return
-        cond = self.combo_cond.currentText()
-        valeurs = {
+        self.lignes.append({
             "cote": cote,
             "direction": self.champ_direction.text().strip(),
             "type_doc": self.champ_type.text().strip(),
             "service": self.champ_service.text().strip(),
-            "cond": cond,
-        }
-        if self._index_edition is not None:
-            index = self._index_edition
-            self.lignes[index] = valeurs
-            self._index_edition = None
-        else:
-            self.lignes.append(valeurs)
-            index = len(self.lignes) - 1
+            "cond": self.combo_cond.currentText(),
+        })
         self._vider_formulaire()
         self.champ_cote.setFocus()
-        self._maj_table(select_row=index)
-        self.table.scrollToItem(self.table.item(index, 0))
-
-    def _supprimer(self):
-        r = self.table.currentRow()
-        if not (0 <= r < len(self.lignes)):
-            return
-        del self.lignes[r]
-        if self._index_edition is not None:
-            if self._index_edition == r:
-                self._annuler_edition()
-            elif self._index_edition > r:
-                self._index_edition -= 1
-        suivant = min(r, len(self.lignes) - 1)
-        self._maj_table(select_row=suivant if suivant >= 0 else None)
-
-    def _enregistrer_excel(self):
-        chemin, _ = QFileDialog.getSaveFileName(
-            self, "Enregistrer la saisie en Excel", "saisie-manuelle.xlsx",
-            "Classeur Excel (*.xlsx)")
-        if not chemin:
-            return
-        if not chemin.lower().endswith(".xlsx"):
-            chemin += ".xlsx"
-        try:
-            ecrire_lignes_manuelles(chemin, self.lignes)
-        except OSError as exc:
-            QMessageBox.critical(self, "Enregistrement impossible", str(exc))
-            return
-        QMessageBox.information(
-            self, "Saisie enregistrée",
-            f"Les {len(self.lignes)} ligne(s) ont été enregistrées dans :\n"
-            f"{chemin}\n\nVous pourrez rouvrir ce fichier avec "
-            "« Ouvrir un classeur ».")
+        self._maj_resume()
 
     def _valider(self):
         if not self.lignes:
             QMessageBox.warning(self, "Aucune ligne",
                                 "Ajoutez au moins une ligne.")
             return
+        self.accept()
+
+
+class LigneManuelleDialog(QDialog):
+    """Modifie une ligne manuelle depuis le tableau principal."""
+
+    def __init__(self, parent=None, ligne=None, listes=None, cote_digits=0):
+        super().__init__(parent)
+        self.setWindowTitle("Modifier la ligne")
+        self.resize(520, 340)
+        self.cote_digits = int(cote_digits or 0)
+        self.ligne = None
+        source = dict(ligne or {})
+        self._champs_completion = []
+
+        layout = QVBoxLayout(self)
+        intro = QLabel("Corrigez les champs de la ligne manuelle sélectionnée.")
+        intro.setProperty("role", "hint")
+        layout.addWidget(intro)
+
+        form = QGridLayout()
+        form.setHorizontalSpacing(10)
+        form.setVerticalSpacing(6)
+        self.champ_cote = QLineEdit(source.get("cote", ""))
+        self.champ_cote.setPlaceholderText("Obligatoire")
+        self.champ_direction = QLineEdit(source.get("direction", ""))
+        self.champ_direction.setPlaceholderText("Direction")
+        self.champ_type = QLineEdit(source.get("type_doc", ""))
+        self.champ_type.setPlaceholderText("Type documentaire")
+        self.champ_service = QLineEdit(source.get("service", ""))
+        self.champ_service.setPlaceholderText("Service")
+        self.combo_cond = QComboBox()
+        self.combo_cond.addItems(COND_MANUELLE)
+        cond = source.get("cond", "")
+        if cond in COND_MANUELLE:
+            self.combo_cond.setCurrentText(cond)
+
+        listes = listes or {}
+        for champ, widget in (
+                ("direction", self.champ_direction),
+                ("typedocumentaire", self.champ_type),
+                ("service", self.champ_service)):
+            modele = QStringListModel(list(listes.get(champ) or []), self)
+            completer = QCompleter(modele, widget)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCompletionMode(QCompleter.PopupCompletion)
+            completer.setMaxVisibleItems(8)
+            widget.setCompleter(completer)
+            widget.installEventFilter(self)
+            self._champs_completion.append(widget)
+
+        champs = (
+            ("Cote *", self.champ_cote),
+            ("Direction", self.champ_direction),
+            ("Type documentaire", self.champ_type),
+            ("Service", self.champ_service),
+            ("Conditionnement", self.combo_cond),
+        )
+        for r, (label, widget) in enumerate(champs):
+            lab = QLabel(label)
+            lab.setProperty("role", "fieldlabel")
+            form.addWidget(lab, r, 0)
+            form.addWidget(widget, r, 1)
+        layout.addLayout(form)
+        layout.addStretch(1)
+
+        boutons = QHBoxLayout()
+        boutons.addStretch(1)
+        annuler = QPushButton("Annuler")
+        annuler.setProperty("role", "ghost")
+        annuler.clicked.connect(self.reject)
+        boutons.addWidget(annuler)
+        enregistrer = QPushButton("Enregistrer la modification")
+        enregistrer.setProperty("role", "primary")
+        enregistrer.clicked.connect(self._enregistrer)
+        boutons.addWidget(enregistrer)
+        layout.addLayout(boutons)
+        self.champ_cote.setFocus()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.FocusIn:
+            completer = getattr(obj, "completer", lambda: None)()
+            if (completer is not None and obj in self._champs_completion
+                    and not obj.text().strip()):
+                completer.setCompletionPrefix("")
+                completer.complete()
+        return super().eventFilter(obj, event)
+
+    def _enregistrer(self):
+        cote = formater_cote(self.champ_cote.text().strip(),
+                             self.cote_digits)
+        if not cote:
+            QMessageBox.warning(self, "Cote obligatoire",
+                                "Renseignez au moins la cote.")
+            self.champ_cote.setFocus()
+            return
+        self.ligne = {
+            "cote": cote,
+            "direction": self.champ_direction.text().strip(),
+            "type_doc": self.champ_type.text().strip(),
+            "service": self.champ_service.text().strip(),
+            "cond": self.combo_cond.currentText(),
+        }
         self.accept()
 
 
@@ -3664,12 +3653,30 @@ class MainWindow(QMainWindow):
         self.btn_none.clicked.connect(lambda: self._cocher_tout(False))
         top.addWidget(self.btn_none)
 
+        self.btn_modifier_ligne = QPushButton("Modifier la ligne")
+        self.btn_modifier_ligne.setProperty("role", "ghost")
+        self.btn_modifier_ligne.setEnabled(False)
+        self.btn_modifier_ligne.setToolTip(
+            "Sélectionnez une ligne manuelle à corriger.")
+        self.btn_modifier_ligne.clicked.connect(
+            self._modifier_ligne_selectionnee)
+        top.addWidget(self.btn_modifier_ligne)
+
         self.btn_supprimer_ligne = QPushButton("Supprimer la ligne")
         self.btn_supprimer_ligne.setProperty("role", "ghost")
         self.btn_supprimer_ligne.setEnabled(False)
         self.btn_supprimer_ligne.clicked.connect(
             self._supprimer_ligne_selectionnee)
         top.addWidget(self.btn_supprimer_ligne)
+
+        self.btn_exporter_excel = QPushButton("Exporter en Excel…")
+        self.btn_exporter_excel.setProperty("role", "ghost")
+        self.btn_exporter_excel.setEnabled(False)
+        self.btn_exporter_excel.setToolTip(
+            "Enregistrer toutes les lignes du tableau dans un nouveau "
+            "classeur Excel.")
+        self.btn_exporter_excel.clicked.connect(self._exporter_excel)
+        top.addWidget(self.btn_exporter_excel)
 
         lay.addLayout(top)
 
@@ -4011,8 +4018,8 @@ class MainWindow(QMainWindow):
 
             source = self._cell("Manuel" if manuel else "Excel")
             source.setToolTip(
-                "Saisie manuelle : modifiable dans la fenêtre « Saisie "
-                "manuelle »." if manuel else
+                "Saisie manuelle : sélectionnez cette ligne puis cliquez sur "
+                "« Modifier la ligne »." if manuel else
                 "Issue du fichier Excel : à modifier ou supprimer dans le "
                 "fichier Excel, pas dans l'application.")
             source.setTextAlignment(Qt.AlignCenter)
@@ -4084,6 +4091,18 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "btn_supprimer_ligne"):
             return
         lignes = self._lignes_selectionnees()
+        bouton_modifier = getattr(self, "btn_modifier_ligne", None)
+        if bouton_modifier is not None:
+            manuelle = (len(lignes) == 1
+                        and self._est_manuelle(lignes[0][1]))
+            bouton_modifier.setEnabled(manuelle)
+            bouton_modifier.setToolTip(
+                "Modifier la ligne manuelle sélectionnée."
+                if manuelle else
+                "Sélectionnez une seule ligne manuelle à corriger.")
+        bouton_export = getattr(self, "btn_exporter_excel", None)
+        if bouton_export is not None:
+            bouton_export.setEnabled(bool(self.lignes))
         bouton = self.btn_supprimer_ligne
         n = len(lignes)
         bouton.setText("Supprimer la ligne" if n <= 1
@@ -4121,6 +4140,62 @@ class MainWindow(QMainWindow):
         bouton.setToolTip(
             f"Supprimer {manuelles} ligne(s) manuelle(s)"
             + (f" et {excel} ligne(s) Excel ({effet})" if excel else "") + ".")
+
+    def _modifier_ligne_selectionnee(self):
+        lignes = self._lignes_selectionnees()
+        if len(lignes) != 1:
+            return
+        ligne = lignes[0][1]
+        if not self._est_manuelle(ligne):
+            return
+        index = ligne.num - self._base_num_manuel - 1
+        if not (0 <= index < len(self._manuel_lignes)):
+            return
+        dlg = LigneManuelleDialog(
+            self, self._manuel_lignes[index], self.listes_predefinies,
+            self.cote_digits_effectif())
+        if dlg.exec() != QDialog.Accepted or dlg.ligne is None:
+            return
+        self._manuel_lignes[index] = dlg.ligne
+        self._reconstruire_lignes()
+        self._rafraichir_table()
+        self.status_label.setText(
+            f"Ligne manuelle modifiée : cote « {dlg.ligne['cote']} ».")
+
+    def _exporter_excel(self):
+        if not self.lignes:
+            return
+        if self.chemin_excel:
+            base = os.path.splitext(os.path.basename(self.chemin_excel))[0]
+            defaut = f"{base}-export.xlsx"
+        else:
+            defaut = "saisie-manuelle.xlsx"
+        chemin, _ = QFileDialog.getSaveFileName(
+            self, "Exporter le tableau en Excel", defaut,
+            "Classeur Excel (*.xlsx)")
+        if not chemin:
+            return
+        if not chemin.lower().endswith(".xlsx"):
+            chemin += ".xlsx"
+        donnees = [{
+            "cote": ligne.cote,
+            "direction": ligne.direction,
+            "type_doc": ligne.type_doc,
+            "service": ligne.service,
+            "cond": "" if ligne.cond is None else ligne.cond,
+        } for ligne in self.lignes]
+        try:
+            ecrire_lignes_manuelles(chemin, donnees)
+        except OSError as exc:
+            QMessageBox.critical(self, "Export impossible", str(exc))
+            return
+        self.status_label.setText(
+            f"Tableau exporté : {os.path.basename(chemin)}.")
+        QMessageBox.information(
+            self, "Export Excel terminé",
+            f"Les {len(donnees)} ligne(s) du tableau ont été exportées "
+            f"dans :\n{chemin}\n\nLe fichier Excel d'origine n'a pas été "
+            "modifié.")
 
     def _supprimer_ligne_selectionnee(self):
         lignes = self._lignes_selectionnees()
