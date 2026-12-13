@@ -232,10 +232,22 @@ cote telle que saisie.
 ### Listes prédéfinies
 
 Toujours dans **« Préférences »**, les zones **Directions**, **Types
-documentaires** et **Services** acceptent **une valeur par ligne**. Ces listes
-sont mémorisées et proposées en autocomplétion dans la fenêtre **« Saisie
-manuelle »** : tapez quelques lettres pour filtrer, ou ouvrez le champ vide pour
-voir la liste complète.
+documentaires** et **Services** fonctionnent comme de petites listes :
+
+1. Saisissez une valeur dans le champ, puis cliquez sur **« Ajouter »** (ou
+   appuyez sur **Entrée**).
+2. La valeur apparaît **sur sa propre ligne**, avec une séparation visible ; elle
+   est automatiquement sélectionnée et un message **« Ajouté : … »** confirme
+   l'ajout.
+3. Une valeur trop longue est coupée avec **…** dans la ligne, mais son texte
+   complet reste disponible dans l'infobulle. La ligne permet donc de voir
+   clairement où se termine chaque valeur.
+4. Sélectionnez une ligne puis cliquez sur **« Retirer »** pour la supprimer.
+   Ajouter deux fois la même valeur ne crée pas de doublon.
+
+Ces listes sont mémorisées et proposées en autocomplétion dans la fenêtre
+**« Saisie manuelle »** : tapez quelques lettres pour filtrer, ou ouvrez le champ
+vide pour voir la liste complète.
 
 ---
 
@@ -301,22 +313,34 @@ la mise en page d'impression sont **fixes** : ils ne se règlent pas dans
 **à l'intérieur** d'une étiquette.
 
 1. Dans l'aperçu, cliquez sur **« Changer position et taille »**.
-2. Choisissez l'onglet **Boite** ou **Chrono**. Un exemple d'étiquette s'affiche
-   avec un cadre bleu autour de chaque élément : cote, direction, type
-   documentaire, libellé « Traité par », image du haut et image du bas.
-3. **Faites glisser** un cadre pour déplacer l'élément. Utilisez la **poignée en
-   bas à droite** du cadre pour modifier sa taille.
-4. Les cadres restent **à l'intérieur de l'étiquette** : il est impossible de
-   placer un élément hors de la zone imprimable. Le texte s'adapte
+2. Choisissez l'onglet **Boite** ou **Chrono**. Les réglages de ces deux
+   dispositions sont indépendants.
+3. Choisissez l'**étiquette modèle** dans la liste : elle sert d'exemple réel
+   avec sa cote, sa direction et son type documentaire. Un cadre bleu entoure
+   chaque élément : cote, direction, type documentaire, libellé « Traité par »,
+   image du haut et image du bas.
+4. Choisissez la **portée** :
+   - **Toutes les étiquettes** : le réglage s'applique à toutes les étiquettes
+     Boite, ou à toutes les Chrono, selon l'onglet.
+   - **Cette étiquette seulement** : une personnalisation locale est créée pour
+     la cote du modèle choisi. Elle est utile quand un texte est plus long et
+     demande un cadre plus grand ou déplacé.
+5. **Faites glisser** un cadre pour déplacer l'élément. Utilisez la **poignée en
+   bas à droite** du cadre pour modifier sa taille. Le texte s'adapte
    automatiquement à la taille du cadre (le type documentaire peut passer sur
    plusieurs lignes).
-5. **« Réinitialiser cet onglet »** rétablit la disposition d'origine de
-   l'onglet affiché.
-6. **« Enregistrer »** applique la disposition à l'aperçu et aux prochains PDF.
+6. Les cadres restent **à l'intérieur de l'étiquette** : il est impossible de
+   placer un élément hors de la zone imprimable.
+7. **« Revenir au réglage global »** supprime la personnalisation locale de la
+   cote affichée. **« Réinitialiser au modèle automatique »** rétablit, en mode
+   global, la disposition d'origine pour l'étiquette modèle choisie.
+8. **« Enregistrer »** applique les réglages à l'aperçu et aux prochains PDF.
    **« Annuler »** ferme l'éditeur sans rien modifier.
 
-> La disposition est mémorisée séparément pour Boite et pour Chrono. Elle est
-> utilisée à l'identique dans l'aperçu et dans les PDF générés.
+> Les réglages globaux et les personnalisations locales sont mémorisés
+> séparément pour Boite et pour Chrono. Une personnalisation locale ne s'applique
+> qu'à la cote choisie ; les autres étiquettes gardent le réglage global. La
+> même mise en page est utilisée dans l'aperçu et dans les PDF générés.
 
 ---
 
@@ -391,7 +415,9 @@ En bas de la fenêtre se trouve le bloc **« Emplacements mémorisés »** :
 | Beaucoup de lignes « Non rendues » | Sélectionnez chaque ligne et utilisez **« Modifier la ligne »** : remplissez la Cote, le Type documentaire, ou au moins la Direction ou le Service. |
 | Je veux retirer une ligne Excel sans toucher au fichier | Sélectionnez-la puis cliquez sur **« Supprimer la ligne »** : elle est masquée pour la session. Le fichier Excel reste intact. |
 | Ma cote `1` s'affiche `0001`, comment changer ? | Ouvrez **« Préférences »** et réglez **« Nombre de chiffres »** (ou « Aucun format »). Si un fichier Excel est ouvert, c'est la largeur détectée dans l'Excel qui est prioritaire. |
-| Les listes Direction/Type/Service n'apparaissent pas | Vérifiez qu'elles sont remplies (une valeur par ligne) dans **« Préférences »** → **Listes prédéfinies**, puis rouvrez **« Saisie manuelle »**. |
+| Les listes Direction/Type/Service n'apparaissent pas | Ajoutez les valeurs avec **« Ajouter »** dans **« Préférences »** → **Listes prédéfinies**, puis rouvrez **« Saisie manuelle »**. |
+| Une étiquette longue ne tient pas dans son cadre | Dans l'aperçu, ouvrez **« Changer position et taille »**, choisissez cette étiquette comme modèle et la portée **« Cette étiquette seulement »**, puis agrandissez le cadre du type documentaire. |
+| Je veux revenir au même réglage pour toutes les étiquettes | Dans l'éditeur, choisissez la portée **« Toutes les étiquettes »** et enregistrez, ou cliquez sur **« Revenir au réglage global »** pour supprimer une personnalisation locale. |
 | Comment supprimer plusieurs lignes d'un coup ? | Cliquez sur la première ligne puis **Maj+flèches** (ou **Maj+clic**, **Ctrl+clic**, **Ctrl+A**), puis **« Supprimer les N lignes »** ou la touche **Suppr**. Cette sélection est indépendante de la colonne **Inclure**. |
 | Comment conserver les corrections ? | Cliquez sur **« Exporter en Excel… »** dans le tableau principal : un nouveau fichier est créé, l'original reste inchangé. |
 | L'application semble bloquée sur un gros fichier | Patientez : le message d'état en bas indique ce qui se passe. Ne cliquez pas plusieurs fois. |

@@ -15,6 +15,8 @@ Fonctionnalités :
   libellé du bas vide par défaut)
 - aperçu des planches : étiquettes rendues exactement comme dans le PDF,
   emplacements déjà imprimés grisés
+- éditeur de mise en page : réglage global par disposition (Boite ou Chrono)
+  ou personnalisation locale pour une cote choisie
 - chaîne d'emplacements globale par disposition : Boite = 8/carte,
   Chrono = 14/carte. La position des emplacements est mémorisée dans les
   paramètres utilisateur de l'application, indépendamment du dossier PDF.
@@ -112,10 +114,10 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QProgressDialog,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -552,9 +554,18 @@ def _dessiner_element_logo_layout(c, config, rect, chemin):
     c.restoreState()
 
 
+def layout_effectif(config, cote):
+    """Retourne la mise en page locale de la cote, sinon la mise en page globale."""
+    locaux = config.get("layouts_locaux") or {}
+    local = locaux.get(str(cote))
+    if local:
+        return local
+    return config.get("layout_personnalise") or {}
+
+
 def dessiner_etiquette_personnalisee(c, x, y, numero, direction,
                                      type_document, config, opts):
-    layout = config.get("layout_personnalise") or {}
+    layout = layout_effectif(config, numero)
     if not layout:
         return
     cfg = dict(config)
@@ -606,7 +617,7 @@ def dessiner_etiquette(c, x, y, numero, direction, type_document, config,
     if options:
         opts.update(options)
 
-    if config.get("layout_personnalise"):
+    if layout_effectif(config, numero):
         dessiner_etiquette_personnalisee(
             c, x, y, numero, direction, type_document, config, opts)
         return
@@ -879,6 +890,11 @@ QListView {
 QListView::item { padding: 5px 8px; min-height: 22px; border-radius: 6px; }
 QListView::item:hover { background-color: @field_bg; }
 QListView::item:selected { background-color: @blue_soft; color: @text; }
+QTableWidget[role="listeditor"] {
+    gridline-color: @scroll;
+}
+QTableWidget[role="listeditor"]::item { padding: 5px 8px; }
+QLabel[role="success"] { color: @green; font-weight: 600; }
 
 QCheckBox { spacing: 7px; font-weight: 600; }
 QCheckBox:disabled { color: @text2; }
@@ -1682,7 +1698,7 @@ class EtiquetteWidget(QWidget):
         p.restore()
 
     def _paint_layout(self, p):
-        layout = self.config.get("layout_personnalise") or {}
+        layout = layout_effectif(self.config, self.etiq[0])
         if not layout:
             return False
         cfg = dict(self.config)
@@ -1775,7 +1791,7 @@ class EtiquetteWidget(QWidget):
         p.setRenderHint(QPainter.TextAntialiasing, True)
         p.fillRect(self.rect(), QColor("#ffffff"))
 
-        if self.config.get("layout_personnalise"):
+        if layout_effectif(self.config, self.etiq[0]):
             self._paint_layout(p)
             p.setPen(QPen(QColor("#1a73e8"), 2))
             p.drawRect(self.rect().adjusted(1, 1, -2, -2))
@@ -2045,13 +2061,17 @@ class ElementBox(QFrame):
 class LayoutCanvas(QWidget):
     """Étiquette WYSIWYG avec cadres d'éléments déplaçables."""
 
-    def __init__(self, config, etiquette, options, layout, parent=None):
+    def __init__(self, config, etiquette, options, layout, parent=None,
+                 on_change=None):
         super().__init__(parent)
         self.config = dict(config)
+        self.config.pop("layouts_locaux", None)
         self.options = dict(options)
         self.layouts = {
             nom: dict(rect) for nom, rect in (layout or {}).items()}
         self.config["layout_personnalise"] = self.layouts
+        self.modifie = False
+        self.on_change = on_change
         etiq_w = self.config["etiq_w"]
         etiq_h = self.config["etiq_h"]
         self.echelle = min(700.0 / etiq_w, 470.0 / etiq_h)
@@ -2082,12 +2102,18 @@ class LayoutCanvas(QWidget):
             cadre.raise_()
             self._cadres[nom] = cadre
 
+    def _signaler(self):
+        self.modifie = True
+        if callable(self.on_change):
+            self.on_change()
+
     def _maj(self, nom):
         self.layouts[nom] = _normaliser_rect_layout(self.layouts[nom])
         cadre = self._cadres.get(nom)
         if cadre:
             cadre.setGeometry(self._geometrie(self.layouts[nom]))
         self.sticker.update()
+        self._signaler()
 
     def deplacer(self, nom, dx, dy):
         rect = dict(self.layouts[nom])
@@ -2114,6 +2140,7 @@ class LayoutCanvas(QWidget):
         self.sticker.config["layout_personnalise"] = self.layouts
         self.sticker.update()
         self._construire_cadres()
+        self._signaler()
 
 
 def _rects_editeur(config, etiquette, options):
@@ -2148,54 +2175,153 @@ def _rects_editeur(config, etiquette, options):
 
 
 class LayoutEditorDialog(QDialog):
-    """Éditeur visuel de position/taille des éléments d'une étiquette."""
+    """Éditeur visuel global ou local par étiquette."""
 
-    def __init__(self, parent, layouts, options, etiquettes):
+    @staticmethod
+    def _copie_elements(elements):
+        return {nom: dict(rect)
+                for nom, rect in (elements or {}).items()}
+
+    @staticmethod
+    def _normaliser_elements(elements):
+        resultat = {}
+        for nom, _libelle in ELEMENTS_LAYOUT:
+            rect = (elements or {}).get(nom)
+            if rect:
+                resultat[nom] = _normaliser_rect_layout(rect)
+        return resultat
+
+    @staticmethod
+    def _libelle_modele(etiquette):
+        cote = str(etiquette[0] or "Sans cote")
+        direction = str(etiquette[1] or "—")
+        type_doc = str(etiquette[2] or "—")
+        return f"{cote} · {direction} · {type_doc}"
+
+    @staticmethod
+    def _infobulle_modele(etiquette):
+        return (
+            f"Cote : {etiquette[0] or '—'}\n"
+            f"Direction : {etiquette[1] or '—'}\n"
+            f"Type documentaire : {etiquette[2] or '—'}")
+
+    def __init__(self, parent, layouts, options, modeles,
+                 layouts_locaux=None):
         super().__init__(parent)
         self.setWindowTitle("Changer la position et la taille des éléments")
-        self.resize(1000, 760)
-        self._canvas = {}
-        self._defauts = {}
-        self._etiquettes = etiquettes
-        self._options = options
-        self._layouts_initiaux = {
-            cle: {nom: dict(rect) for nom, rect in elements.items()}
-            for cle, elements in (layouts or {}).items()}
+        self.resize(1040, 800)
+        self._options = dict(options or {})
+        self._modeles = {}
+        for cle, _nom, _config in DISPOSITIONS:
+            items = list((modeles or {}).get(cle) or [])
+            items = [tuple(item) for item in items if len(item) >= 3]
+            if not items:
+                items = [("0001", "DIRECTION", "TYPE",
+                          frozenset((cle,)))]
+            self._modeles[cle] = items
+        self._global = {}
+        self._locaux = {}
+        for cle, _nom, _config in DISPOSITIONS:
+            self._global[cle] = self._normaliser_elements(
+                (layouts or {}).get(cle))
+            par_cote = {}
+            for cote, elements in ((layouts_locaux or {}).get(cle) or {}).items():
+                normalises = self._normaliser_elements(elements)
+                if normalises:
+                    par_cote[str(cote)] = normalises
+            self._locaux[cle] = par_cote
+        for cle, _nom, config in DISPOSITIONS:
+            if not self._global[cle]:
+                modele = self._modeles[cle][0]
+                self._global[cle] = self._normaliser_elements(
+                    _rects_editeur(config, modele, self._options))
+        self._vues = {}
 
         layout = QVBoxLayout(self)
         aide = QLabel(
-            "Faites glisser un cadre pour déplacer l'élément ; utilisez la "
-            "poignée en bas à droite pour le redimensionner. Les cadres "
-            "restent dans les limites de l'étiquette.")
+            "Choisissez une étiquette modèle, puis réglez sa position et sa "
+            "taille. « Toutes les étiquettes » applique le réglage à toute la "
+            "planche ; « Cette étiquette seulement » crée une personnalisation "
+            "locale pour cette cote. Les onglets Boite et Chrono restent "
+            "indépendants.")
         aide.setProperty("role", "hint")
         aide.setWordWrap(True)
         layout.addWidget(aide)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs, 1)
-        for cle, nom, config in DISPOSITIONS:
-            etiquette = etiquettes.get(cle)
-            if not etiquette:
-                etiquette = ("0001", "DIRECTION", "TYPE", "SERVICE", cle)
-            defauts = _rects_editeur(config, etiquette, options)
-            base = dict(defauts)
-            base.update(self._layouts_initiaux.get(cle) or {})
-            for nom_element in list(base):
-                base[nom_element] = _normaliser_rect_layout(base[nom_element])
-            canvas = LayoutCanvas(config, etiquette, options, base, self)
-            self._canvas[cle] = canvas
-            self._defauts[cle] = defauts
+        for cle, nom, _config in DISPOSITIONS:
             conteneur = QWidget()
             vbox = QVBoxLayout(conteneur)
-            vbox.addWidget(canvas, 0, Qt.AlignCenter)
+            vbox.setContentsMargins(8, 8, 8, 8)
+            vbox.setSpacing(7)
+
+            barre = QHBoxLayout()
+            barre.setSpacing(7)
+            label_modele = QLabel("Étiquette modèle")
+            label_modele.setProperty("role", "fieldlabel")
+            barre.addWidget(label_modele)
+            combo_modele = QComboBox()
+            combo_modele.setMinimumWidth(320)
+            combo_modele.setSizeAdjustPolicy(
+                QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo_modele.setMinimumContentsLength(30)
+            combo_modele.setMaxVisibleItems(20)
+            for etiquette in self._modeles[cle]:
+                combo_modele.addItem(self._libelle_modele(etiquette))
+                index = combo_modele.count() - 1
+                combo_modele.setItemData(
+                    index, self._infobulle_modele(etiquette), Qt.ToolTipRole)
+            combo_modele.setToolTip(combo_modele.itemData(
+                combo_modele.currentIndex(), Qt.ToolTipRole) or "")
+            barre.addWidget(combo_modele, 1)
+
+            label_portee = QLabel("Portée")
+            label_portee.setProperty("role", "fieldlabel")
+            barre.addWidget(label_portee)
+            combo_portee = QComboBox()
+            combo_portee.addItem("Toutes les étiquettes", "global")
+            combo_portee.addItem("Cette étiquette seulement", "local")
+            barre.addWidget(combo_portee)
+            vbox.addLayout(barre)
+
+            etat = QLabel()
+            etat.setProperty("role", "hint")
+            etat.setWordWrap(True)
+            vbox.addWidget(etat)
+
+            host = QWidget()
+            host_layout = QVBoxLayout(host)
+            host_layout.setContentsMargins(0, 0, 0, 0)
+            host_layout.setSpacing(0)
+            vbox.addWidget(host, 0, Qt.AlignCenter)
             vbox.addStretch(1)
             self.tabs.addTab(conteneur, nom)
 
+            self._vues[cle] = {
+                "modele": combo_modele,
+                "portee": combo_portee,
+                "etat": etat,
+                "host": host,
+                "host_layout": host_layout,
+                "canvas": None,
+                "cote": "",
+            }
+            self._recharger_vue(cle)
+            combo_modele.currentIndexChanged.connect(
+                lambda index, combo=combo_modele: combo.setToolTip(
+                    combo.itemData(index, Qt.ToolTipRole) or ""))
+            combo_modele.currentIndexChanged.connect(
+                lambda _index, c=cle: self._changer_vue(c))
+            combo_portee.currentIndexChanged.connect(
+                lambda _index, c=cle: self._changer_vue(c))
+        self.tabs.currentChanged.connect(self._onglet_change)
+
         boutons = QHBoxLayout()
-        reset = QPushButton("Réinitialiser cet onglet")
-        reset.setProperty("role", "ghost")
-        reset.clicked.connect(self._reinitialiser)
-        boutons.addWidget(reset)
+        self.reset = QPushButton("Réinitialiser")
+        self.reset.setProperty("role", "ghost")
+        self.reset.clicked.connect(self._reinitialiser)
+        boutons.addWidget(self.reset)
         boutons.addStretch(1)
         annuler = QPushButton("Annuler")
         annuler.setProperty("role", "ghost")
@@ -2203,9 +2329,12 @@ class LayoutEditorDialog(QDialog):
         boutons.addWidget(annuler)
         enregistrer = QPushButton("Enregistrer")
         enregistrer.setProperty("role", "primary")
-        enregistrer.clicked.connect(self.accept)
+        enregistrer.clicked.connect(self._valider)
         boutons.addWidget(enregistrer)
         layout.addLayout(boutons)
+        cle_initiale = self._cle_courante()
+        if cle_initiale:
+            self._maj_etat(cle_initiale)
 
     def _cle_courante(self):
         index = self.tabs.currentIndex()
@@ -2213,16 +2342,124 @@ class LayoutEditorDialog(QDialog):
             return None
         return DISPOSITIONS[index][0]
 
+    def _onglet_change(self, _index):
+        cle = self._cle_courante()
+        if cle:
+            self._maj_etat(cle)
+
+    def _modele_courant(self, cle):
+        vue = self._vues[cle]
+        index = vue["modele"].currentIndex()
+        items = self._modeles[cle]
+        if not (0 <= index < len(items)):
+            index = 0
+        return items[index]
+
+    def _sauver_vue(self, cle):
+        vue = self._vues.get(cle) or {}
+        canvas = vue.get("canvas")
+        if canvas is None:
+            return
+        elements = self._copie_elements(canvas.layouts)
+        if vue["portee"].currentData() == "global":
+            self._global[cle] = elements
+        elif canvas.modifie:
+            self._locaux.setdefault(cle, {})[vue["cote"]] = elements
+
+    def _installer_canvas(self, cle, etiquette, elements):
+        vue = self._vues[cle]
+        ancien = vue.get("canvas")
+        if ancien is not None:
+            vue["host_layout"].removeWidget(ancien)
+            ancien.deleteLater()
+        canvas = LayoutCanvas(
+            CONFIGS[cle], etiquette, self._options, elements, vue["host"],
+            on_change=lambda c=cle: self._maj_etat(c))
+        vue["canvas"] = canvas
+        vue["host_layout"].addWidget(canvas, 0, Qt.AlignCenter)
+        canvas.show()
+
+    def _recharger_vue(self, cle):
+        vue = self._vues[cle]
+        etiquette = self._modele_courant(cle)
+        cote = str(etiquette[0] or "")
+        portee = vue["portee"].currentData()
+        vue["cote"] = cote
+        if portee == "local":
+            elements = self._locaux.get(cle, {}).get(cote)
+            if not elements:
+                elements = self._global.get(cle) or {}
+        else:
+            elements = self._global.get(cle) or {}
+        self._installer_canvas(cle, etiquette, elements)
+        self._maj_etat(cle)
+
+    def _changer_vue(self, cle):
+        self._sauver_vue(cle)
+        self._recharger_vue(cle)
+
+    def _maj_etat(self, cle):
+        vue = self._vues[cle]
+        portee = vue["portee"].currentData()
+        cote = vue["cote"] or "sans cote"
+        if portee == "global":
+            nom = next(n for c, n, _cfg in DISPOSITIONS if c == cle)
+            vue["etat"].setText(
+                f"Réglage commun à toutes les étiquettes {nom}.")
+            if hasattr(self, "reset"):
+                self.reset.setText("Réinitialiser au modèle automatique")
+            return
+        existe = cote in self._locaux.get(cle, {})
+        if existe:
+            vue["etat"].setText(
+                f"Personnalisation locale active pour la cote {cote}.")
+        elif vue["canvas"] is not None and vue["canvas"].modifie:
+            vue["etat"].setText(
+                f"Nouvelle personnalisation pour la cote {cote} "
+                "(à enregistrer).")
+        else:
+            vue["etat"].setText(
+                f"Le réglage global est repris pour la cote {cote} ; "
+                "déplacez ou redimensionnez un cadre pour le personnaliser.")
+        if hasattr(self, "reset"):
+            self.reset.setText("Revenir au réglage global")
+
     def _reinitialiser(self):
         cle = self._cle_courante()
         if not cle:
             return
-        self._canvas[cle].reinitialiser(self._defauts[cle])
+        vue = self._vues[cle]
+        if vue["portee"].currentData() == "local":
+            self._locaux.get(cle, {}).pop(vue["cote"], None)
+            self._recharger_vue(cle)
+            return
+        etiquette = self._modele_courant(cle)
+        defauts = _rects_editeur(CONFIGS[cle], etiquette, self._options)
+        vue["canvas"].reinitialiser(defauts)
+        self._maj_etat(cle)
+
+    def _valider(self):
+        for cle in self._vues:
+            self._sauver_vue(cle)
+        for cle in self._vues:
+            global_layout = self._global.get(cle) or {}
+            locaux = {}
+            for cote, elements in (self._locaux.get(cle) or {}).items():
+                if elements and elements != global_layout:
+                    locaux[cote] = elements
+            self._locaux[cle] = locaux
+        super().accept()
 
     def layouts(self):
         return {
-            cle: {nom: dict(rect) for nom, rect in canvas.layouts.items()}
-            for cle, canvas in self._canvas.items()}
+            cle: self._copie_elements(elements)
+            for cle, elements in self._global.items()}
+
+    def layouts_locaux(self):
+        return {
+            cle: {cote: self._copie_elements(elements)
+                  for cote, elements in par_cote.items()}
+            for cle, par_cote in self._locaux.items() if par_cote}
 
 
 # ========= DIALOGUE : APERÇU DES PLANCHES =========
@@ -2918,6 +3155,135 @@ class DimensionsDialog(QDialog):
         self.panel._maj_planche(cle)
 
 
+class ListeValeursWidget(QWidget):
+    """Liste éditable avec une ligne visible par valeur ajoutée."""
+
+    def __init__(self, valeurs=None, placeholder="Nouvelle valeur",
+                 parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+
+        ligne = QHBoxLayout()
+        ligne.setSpacing(6)
+        self.champ = QLineEdit()
+        self.champ.setPlaceholderText(placeholder)
+        self.champ.setClearButtonEnabled(True)
+        ligne.addWidget(self.champ, 1)
+        self.btn_ajouter = QPushButton("Ajouter")
+        self.btn_ajouter.setProperty("role", "ghost")
+        ligne.addWidget(self.btn_ajouter)
+        layout.addLayout(ligne)
+
+        self.liste = QTableWidget(0, 1)
+        self.liste.setProperty("role", "listeditor")
+        self.liste.horizontalHeader().setVisible(False)
+        self.liste.verticalHeader().setVisible(False)
+        self.liste.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.Stretch)
+        self.liste.verticalHeader().setDefaultSectionSize(30)
+        self.liste.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.liste.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.liste.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.liste.setTextElideMode(Qt.ElideRight)
+        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.liste.setAlternatingRowColors(True)
+        self.liste.setShowGrid(True)
+        self.liste.setFixedHeight(150)
+        layout.addWidget(self.liste)
+
+        pied = QHBoxLayout()
+        pied.setSpacing(6)
+        self.compteur = QLabel()
+        self.compteur.setProperty("role", "hint")
+        pied.addWidget(self.compteur)
+        pied.addStretch(1)
+        self.btn_retirer = QPushButton("Retirer")
+        self.btn_retirer.setProperty("role", "ghost")
+        self.btn_retirer.setEnabled(False)
+        pied.addWidget(self.btn_retirer)
+        layout.addLayout(pied)
+
+        self.retour = QLabel(" ")
+        self.retour.setProperty("role", "hint")
+        self.retour.setWordWrap(False)
+        self.retour.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Preferred)
+        layout.addWidget(self.retour)
+
+        self.champ.returnPressed.connect(self._ajouter)
+        self.btn_ajouter.clicked.connect(self._ajouter)
+        self.btn_retirer.clicked.connect(self._retirer)
+        self.liste.itemSelectionChanged.connect(self._maj_bouton_retirer)
+        for valeur in valeurs or []:
+            self._ajouter_item(str(valeur))
+        self._maj_compteur()
+
+    def _ajouter_item(self, valeur):
+        ligne = self.liste.rowCount()
+        self.liste.insertRow(ligne)
+        item = QTableWidgetItem(valeur)
+        item.setToolTip(valeur)
+        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+        self.liste.setItem(ligne, 0, item)
+        return item
+
+    def _feedback(self, texte, succes):
+        self.retour.setProperty("role", "success" if succes else "hint")
+        self.retour.setText(texte)
+        self.retour.setToolTip(texte)
+        self.retour.style().unpolish(self.retour)
+        self.retour.style().polish(self.retour)
+
+    def _maj_compteur(self):
+        n = self.liste.rowCount()
+        self.compteur.setText(
+            f"{n} valeur" if n == 1 else f"{n} valeurs")
+
+    def _maj_bouton_retirer(self):
+        self.btn_retirer.setEnabled(self.liste.currentItem() is not None)
+
+    def _ajouter(self):
+        valeur = self.champ.text().strip()
+        if not valeur:
+            self._feedback("Saisissez une valeur avant d'ajouter.", False)
+            self.champ.setFocus()
+            return
+        for ligne in range(self.liste.rowCount()):
+            if self.liste.item(ligne, 0).text() == valeur:
+                item = self.liste.item(ligne, 0)
+                self.liste.setCurrentItem(item)
+                self.liste.scrollToItem(item)
+                self.champ.clear()
+                self._feedback(f"Déjà présent : {valeur}", False)
+                self.champ.setFocus()
+                return
+        item = self._ajouter_item(valeur)
+        self.liste.setCurrentItem(item)
+        self.liste.scrollToItem(item)
+        self.champ.clear()
+        self._maj_compteur()
+        self._feedback(f"Ajouté : {valeur}", True)
+        self.champ.setFocus()
+
+    def _retirer(self):
+        item = self.liste.currentItem()
+        if item is None:
+            return
+        valeur = item.text()
+        self.liste.removeRow(self.liste.row(item))
+        self._maj_compteur()
+        self._maj_bouton_retirer()
+        self._feedback(f"Retiré : {valeur}", False)
+
+    def valeurs(self):
+        if self.champ.text().strip():
+            self._ajouter()
+        return [self.liste.item(i, 0).text()
+                for i in range(self.liste.rowCount())]
+
+
 class PreferencesDialog(QDialog):
     """Réglages de l'application, présentés en cartes comme la fenêtre principale."""
 
@@ -3020,9 +3386,10 @@ class PreferencesDialog(QDialog):
         # ----- Listes prédéfinies -----
         carte, corps = self._section(
             "Listes prédéfinies",
-            "Une valeur par ligne. Ces listes proposent une autocomplétion "
-            "dans la fenêtre « Saisie manuelle » pour la direction, le type "
-            "documentaire et le service.")
+            "Saisissez une valeur puis cliquez sur « Ajouter » : chaque "
+            "valeur apparaît sur sa propre ligne. Ces listes proposent une "
+            "autocomplétion dans la fenêtre « Saisie manuelle » pour la "
+            "direction, le type documentaire et le service.")
         grille_listes = QGridLayout()
         grille_listes.setHorizontalSpacing(12)
         grille_listes.setVerticalSpacing(6)
@@ -3034,10 +3401,8 @@ class PreferencesDialog(QDialog):
             label = QLabel(libelle)
             label.setProperty("role", "fieldlabel")
             grille_listes.addWidget(label, 0, colonne)
-            edit = QPlainTextEdit()
-            edit.setPlaceholderText("Une valeur par ligne")
-            edit.setFixedHeight(150)
-            edit.setPlainText("\n".join(self._listes.get(cle, [])))
+            edit = ListeValeursWidget(
+                self._listes.get(cle, []), "Une valeur, puis Ajouter")
             grille_listes.addWidget(edit, 1, colonne)
             grille_listes.setColumnStretch(colonne, 1)
             self.edit_listes[cle] = edit
@@ -3145,7 +3510,7 @@ class PreferencesDialog(QDialog):
 
     def listes_predefinies(self):
         return {
-            cle: parser_liste(edit.toPlainText())
+            cle: edit.valeurs()
             for cle, edit in self.edit_listes.items()}
 
 
@@ -3254,6 +3619,7 @@ class MainWindow(QMainWindow):
                 settings.value("listes/services", "")),
         }
         self.layouts = self._charger_layouts()
+        self.layouts_locaux = self._charger_layouts_locaux()
         self._appliquer_layouts()
 
     def _charger_layouts(self):
@@ -3279,9 +3645,47 @@ class MainWindow(QMainWindow):
                 layouts[cle] = elements
         return layouts
 
+    def _charger_layouts_locaux(self):
+        settings = self._settings()
+        locaux = {}
+        for cle, _nom, _config in DISPOSITIONS:
+            brut = settings.value(f"layout_local/{cle}", "")
+            if not brut:
+                continue
+            try:
+                donnees = json.loads(brut)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(donnees, dict):
+                continue
+            par_cote = {}
+            for cote, elements in donnees.items():
+                if not isinstance(elements, dict):
+                    continue
+                rects = {}
+                for nom, _libelle in ELEMENTS_LAYOUT:
+                    rect = elements.get(nom)
+                    if not isinstance(rect, dict):
+                        continue
+                    try:
+                        rects[nom] = _normaliser_rect_layout({
+                            "x": float(rect["x"]),
+                            "y": float(rect["y"]),
+                            "w": float(rect["w"]),
+                            "h": float(rect["h"]),
+                        })
+                    except (TypeError, ValueError, KeyError):
+                        continue
+                if rects:
+                    par_cote[str(cote)] = rects
+            if par_cote:
+                locaux[cle] = par_cote
+        return locaux
+
     def _appliquer_layouts(self):
         for cle, config in CONFIGS.items():
             config["layout_personnalise"] = self.layouts.get(cle) or None
+            config["layouts_locaux"] = self.layouts_locaux.get(cle) or {}
 
     def _sauver_preferences(self):
         settings = self._settings()
@@ -3296,6 +3700,13 @@ class MainWindow(QMainWindow):
         for cle, elements in self.layouts.items():
             for nom, rect in elements.items():
                 settings.setValue(f"layout/{cle}/{nom}", json.dumps(rect))
+        for cle, _nom, _config in DISPOSITIONS:
+            settings.remove(f"layout_local/{cle}")
+            par_cote = self.layouts_locaux.get(cle) or {}
+            if par_cote:
+                settings.setValue(
+                    f"layout_local/{cle}",
+                    json.dumps(par_cote, sort_keys=True))
         settings.sync()
 
     def ouvrir_preferences(self):
@@ -4531,16 +4942,15 @@ class MainWindow(QMainWindow):
                 "suffixe": nom}
         return plans
 
-    def _exemples_layout(self):
-        exemples = {}
+    def _modeles_layout(self):
+        modeles = {}
         resultat = getattr(self, "resultat", None)
-        if resultat:
-            for cle, _nom, _config in DISPOSITIONS:
-                for etiquette in resultat.etiquettes:
-                    if cle in etiquette[3]:
-                        exemples[cle] = etiquette
-                        break
-        return exemples
+        for cle, _nom, _config in DISPOSITIONS:
+            modeles[cle] = [
+                etiquette for etiquette in (resultat.etiquettes
+                                            if resultat else [])
+                if cle in etiquette[3]]
+        return modeles
 
     def ouvrir_editeur_layout(self):
         self.recalculer()
@@ -4548,14 +4958,17 @@ class MainWindow(QMainWindow):
         if not str(options.get("texte_traite_par") or "").strip():
             options["texte_traite_par"] = "Service concerné"
         dlg = LayoutEditorDialog(
-            self, self.layouts, options, self._exemples_layout())
+            self, self.layouts, options, self._modeles_layout(),
+            self.layouts_locaux)
         if dlg.exec() != QDialog.Accepted:
             return False
         self.layouts = dlg.layouts()
+        self.layouts_locaux = dlg.layouts_locaux()
         self._appliquer_layouts()
         self._sauver_preferences()
         self.status_label.setText(
-            "Position et taille des éléments enregistrées.")
+            "Position et taille des éléments enregistrées "
+            "(réglages globaux et personnalisations locales).")
         return True
 
     def ouvrir_apercu(self):
