@@ -61,3 +61,56 @@ jobs:
           path: dist/smartlabel_with_cond_gui_nuitka.exe
           if-no-files-found: warn
           retention-days: 30
+
+  build-windows-gui2:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools and runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller nuitka PySide6 openpyxl reportlab pillow
+
+      - name: Build GUI2 with PyInstaller (onefile, windowed)
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name smartlabel_with_cond_gui2
+          --icon=logo.ico
+          --add-data "logo_bas.png;."
+          smartlabel_with_cond_gui2.py
+
+      - name: Build GUI2 with Nuitka (onefile, windowed, no console, Qt plugin)
+        run: >
+          python -m nuitka --onefile --enable-plugin=pyside6
+          --windows-console-mode=disable
+          --assume-yes-for-downloads
+          --windows-icon-from-ico=logo.ico
+          --include-module=PySide6
+          --include-module=openpyxl
+          --include-module=reportlab
+          --include-module=PIL
+          --include-data-files=logo_bas.png=logo_bas.png
+          --output-dir=dist
+          --output-filename=smartlabel_with_cond_gui2_nuitka
+          smartlabel_with_cond_gui2.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smartlabel-windows-gui2-pyinstaller
+          path: dist/smartlabel_with_cond_gui2.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smartlabel-windows-gui2-nuitka
+          path: dist/smartlabel_with_cond_gui2_nuitka.exe
+          if-no-files-found: warn
+          retention-days: 30
