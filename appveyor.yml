@@ -1,0 +1,33 @@
+version: 1.0.{build}
+image: Visual Studio 2022
+
+branches:
+  only:
+    - main
+
+environment:
+  PYTHON: "C:\\Python312-x64"
+  matrix:
+    - SCRIPT: smartlabel_with_cond_gui.py
+      OUT_NAME: smartlabel_with_cond_gui
+    - SCRIPT: smartlabel_with_cond_gui2.py
+      OUT_NAME: smartlabel_with_cond_gui2
+
+install:
+  - set PATH=%PYTHON%;%PYTHON%\Scripts;%PATH%
+  - python --version
+  - python -m pip install --upgrade pip
+  - python -m pip install pyinstaller nuitka PySide6 openpyxl reportlab pillow
+
+build_script:
+  - echo "=== Building %OUT_NAME% with PyInstaller ==="
+  - pyinstaller --noconfirm --clean --onefile --windowed --name %OUT_NAME% --icon=logo.ico --add-data "logo_bas.png;." %SCRIPT%
+
+  - echo "=== Building %OUT_NAME% with Nuitka ==="
+  - python -m nuitka --onefile --enable-plugin=pyside6 --windows-console-mode=disable --assume-yes-for-downloads --windows-icon-from-ico=logo.ico --include-module=PySide6 --include-module=openpyxl --include-module=reportlab --include-module=PIL --include-data-files=logo_bas.png=logo_bas.png --output-dir=dist --output-filename=%OUT_NAME%_nuitka.exe %SCRIPT%
+
+artifacts:
+  - path: dist\%OUT_NAME%.exe
+    name: %OUT_NAME%-pyinstaller
+  - path: dist\%OUT_NAME%_nuitka.exe
+    name: %OUT_NAME%-nuitka
