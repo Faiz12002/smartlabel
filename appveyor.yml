@@ -7,11 +7,8 @@ branches:
 
 environment:
   PYTHON: "C:\\Python312-x64"
-  matrix:
-    - SCRIPT: smartlabel_with_cond_gui.py
-      OUT_NAME: smartlabel_with_cond_gui
-    - SCRIPT: smartlabel_with_cond_gui2.py
-      OUT_NAME: smartlabel_with_cond_gui2
+  SCRIPT: smartlabel_with_cond_gui2.py
+  OUT_NAME: smartlabel_with_cond_gui2
 
 install:
   - set PATH=%PYTHON%;%PYTHON%\Scripts;%PATH%
